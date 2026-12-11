@@ -1,0 +1,1231 @@
+#include "DWGameMode.h"
+#include "DWPlayerController.h"
+#include "DWCharacter.h"
+#include "DWInteractable.h"
+#include "Engine/World.h"
+#include "Engine/StaticMeshActor.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/SkyLight.h"
+#include "Components/SkyAtmosphereComponent.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Engine/TextRenderActor.h"
+#include "GameFramework/PlayerStart.h"
+#include "GameFramework/Pawn.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Components/TextRenderComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Kismet/GameplayStatics.h"
+#include "EngineUtils.h"
+#include "Misc/CommandLine.h"
+#include "TimerManager.h"
+#include "UnrealClient.h"
+
+namespace
+{
+	const FVector DistrictCenters[] = {
+		FVector(0.f, 0.f, 0.f),           // The Bronx (hub)
+		FVector(3400.f, 3400.f, 0.f),     // Downtown
+		FVector(3400.f, -3400.f, 0.f),    // Docks
+		FVector(-3400.f, -3400.f, 0.f),   // Suburbs
+		FVector(-3400.f, 3400.f, 0.f)     // Industrial
+	};
+
+	UMaterialInterface* GetBaseMaterial()
+	{
+		static UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr,
+			TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+		return Mat;
+	}
+
+	UStaticMesh* GetCubeMesh()
+	{
+		static UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+		return Mesh;
+	}
+
+	AStaticMeshActor* SpawnBox(UWorld* World, const FVector& Location, const FVector& Size,
+		const FLinearColor& Color, const FRotator& Rotation = FRotator::ZeroRotator)
+	{
+		AStaticMeshActor* Actor = World->SpawnActor<AStaticMeshActor>(Location, Rotation);
+		if (!Actor)
+		{
+			return nullptr;
+		}
+		UStaticMeshComponent* Mesh = Actor->GetStaticMeshComponent();
+		Mesh->SetMobility(EComponentMobility::Movable);
+		Mesh->SetStaticMesh(GetCubeMesh());
+		Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		Actor->SetActorScale3D(Size / 100.f);
+
+		if (UMaterialInterface* Base = GetBaseMaterial())
+		{
+			if (UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Base, Actor))
+			{
+				MID->SetVectorParameterValue(TEXT("Color"), Color);
+				Mesh->SetMaterial(0, MID);
+			}
+		}
+		return Actor;
+	}
+
+	void SpawnSign(UWorld* World, const FString& Text, const FVector& Location, const FLinearColor& Color,
+		const FRotator& Rotation, float WorldSize = 180.f)
+	{
+		ATextRenderActor* Actor = World->SpawnActor<ATextRenderActor>(Location, Rotation);
+		if (!Actor)
+		{
+			return;
+		}
+		UTextRenderComponent* Comp = Actor->GetTextRender();
+		Comp->SetText(FText::FromString(Text));
+		Comp->SetWorldSize(WorldSize);
+		Comp->SetHorizontalAlignment(EHTA_Center);
+		Comp->SetTextRenderColor(FColor(
+			FMath::Clamp(Color.R, 0.f, 1.f) * 255,
+			FMath::Clamp(Color.G, 0.f, 1.f) * 255,
+			FMath::Clamp(Color.B, 0.f, 1.f) * 255));
+		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+}
+
+ADWGameMode::ADWGameMode()
+{
+	PrimaryActorTick.bCanEverTick = true;
+
+	DefaultPawnClass = ADWCharacter::StaticClass();
+	PlayerControllerClass = ADWPlayerController::StaticClass();
+
+	// Classic Drug Wars starting line.
+	Cash = 2000;
+	Debt = 5500;
+	Bank = 0;
+	Heat = 0;
+	Health = 20;
+	MaxHealth = 20;
+	CoatCapacity = 100;
+	Day = 1;
+	MaxDays = 30;
+}
+
+void ADWGameMode::StartPlay()
+{
+	Super::StartPlay();
+
+	Rng.Initialize((int32)(FDateTime::UtcNow().GetTicks() & 0x7fffffff));
+	BuildGoods();
+	BuildCity();
+	RollPrices();
+
+	CurrentDistrictIndex = 0;
+	CurrentDistrict = TEXT("The Bronx");
+
+	UE_LOG(LogTemp, Display, TEXT("[DW] StartPlay day=%d cash=%d debt=%d goods=%d markets=%d"),
+		Day, Cash, Debt, Goods.Num(), Markets.Num());
+
+	if (ADWPlayerController* PC = GetDWPlayerController())
+	{
+		PC->ShowToast(TEXT("Day 1. You owe the loan shark $5,500. Walk the block, buy low, sell high."), 8.f);
+	}
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("DWSmokeTest")))
+	{
+		FTimerHandle Handle;
+		GetWorldTimerManager().SetTimer(Handle, this, &ADWGameMode::RunSmokeTest, 1.5f, false);
+		UE_LOG(LogTemp, Display, TEXT("[DW] Smoke test scheduled."));
+	}
+}
+
+void ADWGameMode::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	if (bRunOver)
+	{
+		return;
+	}
+
+	ADWPlayerController* PC = GetDWPlayerController();
+	if (!PC)
+	{
+		return;
+	}
+
+	// Don't let the world tick over while a menu is open.
+	if (PC->Screen != EDWScreen::None)
+	{
+		return;
+	}
+
+	APawn* Pawn = PC->GetPawn();
+	if (!Pawn)
+	{
+		return;
+	}
+
+	const FVector P = Pawn->GetActorLocation();
+	int32 Idx = 0;
+	if (P.Size2D() > 1500.f)
+	{
+		if (P.X >= 0.f)
+		{
+			Idx = (P.Y >= 0.f) ? 1 : 2; // Downtown / Docks
+		}
+		else
+		{
+			Idx = (P.Y < 0.f) ? 3 : 4; // Suburbs / Industrial
+		}
+	}
+
+	if (Idx != CurrentDistrictIndex)
+	{
+		EnterDistrict(Idx);
+	}
+}
+
+void ADWGameMode::BuildGoods()
+{
+	Goods.Empty();
+	Goods.Add({ TEXT("acid"), FText::FromString(TEXT("Acid")), 1000, 4500,
+		FLinearColor(0.75f, 0.95f, 0.25f), TEXT("Blotter tabs with a cartoon sun on them.") });
+	Goods.Add({ TEXT("cocaine"), FText::FromString(TEXT("Cocaine")), 15000, 30000,
+		FLinearColor(0.95f, 0.97f, 1.0f), TEXT("The white whale. Too rich for your blood. For now.") });
+	Goods.Add({ TEXT("ecstasy"), FText::FromString(TEXT("Ecstasy")), 1000, 4000,
+		FLinearColor(0.25f, 0.9f, 0.95f), TEXT("Smiley-faced pills from a guy named after a rodent.") });
+	Goods.Add({ TEXT("heroin"), FText::FromString(TEXT("Heroin")), 5000, 14000,
+		FLinearColor(0.85f, 0.7f, 0.45f), TEXT("Brown powder, heavy risk, heavier margins.") });
+	Goods.Add({ TEXT("ludes"), FText::FromString(TEXT("Ludes")), 100, 600,
+		FLinearColor(0.95f, 0.5f, 0.8f), TEXT("Quaaludes. The floor is a suggestion.") });
+	Goods.Add({ TEXT("weed"), FText::FromString(TEXT("Weed")), 150, 600,
+		FLinearColor(0.35f, 0.85f, 0.35f), TEXT("Brick weed in a sandwich bag. America's starter drug.") });
+
+	DistrictNames = {
+		FText::FromString(TEXT("The Bronx")),
+		FText::FromString(TEXT("Downtown")),
+		FText::FromString(TEXT("Docks")),
+		FText::FromString(TEXT("Suburbs")),
+		FText::FromString(TEXT("Industrial"))
+	};
+
+	DistrictColors = {
+		FLinearColor(0.95f, 0.8f, 0.2f),
+		FLinearColor(0.7f, 0.4f, 0.95f),
+		FLinearColor(0.2f, 0.8f, 0.9f),
+		FLinearColor(0.4f, 0.9f, 0.45f),
+		FLinearColor(0.95f, 0.5f, 0.2f)
+	};
+
+	Markets.Empty();
+	Markets.SetNum(4);
+}
+
+void ADWGameMode::RollPrices()
+{
+	// Per-district bias, goods order: Acid, Cocaine, Ecstasy, Heroin, Ludes, Weed.
+	static const float Bias[4][DW_NumDrugs] = {
+		{ 0.95f, 1.30f, 1.10f, 1.00f, 1.05f, 1.00f }, // Downtown
+		{ 1.10f, 1.05f, 1.00f, 0.80f, 1.00f, 0.65f }, // Docks
+		{ 1.00f, 1.15f, 0.85f, 1.05f, 0.70f, 0.80f }, // Suburbs
+		{ 0.80f, 1.10f, 1.05f, 1.10f, 1.00f, 1.00f }  // Industrial
+	};
+
+	const float Swing = 1.45f;
+
+	for (int32 M = 0; M < Markets.Num(); ++M)
+	{
+		for (int32 G = 0; G < DW_NumDrugs; ++G)
+		{
+			const FGoodDef& Def = Goods[G];
+			int32 Base = Rng.RandRange(Def.MinPrice, Def.MaxPrice);
+			float Price = Base * Bias[M][G] * Rng.FRandRange(0.72f, Swing);
+			Price = FMath::Max(25.f, Price);
+			// Round to something that looks like a street price.
+			int32 Rounded = FMath::RoundToInt(Price / 5.f) * 5;
+			Markets[M].Prices[G] = Rounded;
+		}
+	}
+}
+
+int32 ADWGameMode::GetPrice(int32 MarketIdx, int32 GoodIdx) const
+{
+	if (!Markets.IsValidIndex(MarketIdx) || GoodIdx < 0 || GoodIdx >= DW_NumDrugs)
+	{
+		return 0;
+	}
+	return Markets[MarketIdx].Prices[GoodIdx];
+}
+
+int32 ADWGameMode::GetUsedCapacity() const
+{
+	int32 Used = 0;
+	for (int32 G = 0; G < DW_NumDrugs; ++G)
+	{
+		Used += Inventory[G];
+	}
+	return Used;
+}
+
+int32 ADWGameMode::GetFreeCapacity() const
+{
+	return FMath::Max(0, CoatCapacity - GetUsedCapacity());
+}
+
+int32 ADWGameMode::GetInventoryValue() const
+{
+	int64 Total = 0;
+	for (int32 G = 0; G < DW_NumDrugs; ++G)
+	{
+		int64 Sum = 0;
+		for (int32 M = 0; M < Markets.Num(); ++M)
+		{
+			Sum += GetPrice(M, G);
+		}
+		const int32 Avg = Markets.Num() > 0 ? (int32)(Sum / Markets.Num()) : 0;
+		Total += (int64)Avg * Inventory[G];
+	}
+	return (int32)FMath::Clamp<int64>(Total, 0, MAX_int32);
+}
+
+int32 ADWGameMode::GetNetWorth() const
+{
+	return Cash + Bank + GetInventoryValue() - Debt;
+}
+
+FString ADWGameMode::FormatMoney(int32 Amount) const
+{
+	const bool bNeg = Amount < 0;
+	FString Digits = FString::FromInt(FMath::Abs(Amount));
+	FString Out;
+	int32 Count = 0;
+	for (int32 i = Digits.Len() - 1; i >= 0; --i)
+	{
+		Out.InsertAt(0, Digits[i]);
+		++Count;
+		if (Count % 3 == 0 && i > 0)
+		{
+			Out.InsertAt(0, TEXT(','));
+		}
+	}
+	return (bNeg ? TEXT("-$") : TEXT("$")) + Out;
+}
+
+FText ADWGameMode::SpotName(EDWSpot Spot, int32 MarketIdx) const
+{
+	switch (Spot)
+	{
+	case EDWSpot::Market:
+		if (DistrictNames.IsValidIndex(MarketIdx + 1))
+		{
+			return FText::FromString(DistrictNames[MarketIdx + 1].ToString() + TEXT(" Market"));
+		}
+		return FText::FromString(TEXT("Market"));
+	case EDWSpot::Bank: return FText::FromString(TEXT("Bronx Savings & Loan"));
+	case EDWSpot::LoanShark: return FText::FromString(TEXT("Loan Shark"));
+	case EDWSpot::Stash: return FText::FromString(TEXT("Stash"));
+	case EDWSpot::Clinic: return FText::FromString(TEXT("Back-Alley Clinic"));
+	case EDWSpot::Dealer: return FText::FromString(TEXT("The Dealer"));
+	case EDWSpot::Apartment: return FText::FromString(TEXT("Your Apartment"));
+	}
+	return FText::FromString(TEXT("Spot"));
+}
+
+// ----------------------------------------------------------------------------- buys / sells
+
+bool ADWGameMode::Buy(int32 MarketIdx, int32 GoodIdx, int32 Qty, FText& OutMsg)
+{
+	if (bRunOver || Qty <= 0 || !Markets.IsValidIndex(MarketIdx) || GoodIdx < 0 || GoodIdx >= DW_NumDrugs)
+	{
+		return false;
+	}
+
+	const int32 Price = GetPrice(MarketIdx, GoodIdx);
+	const int64 Cost = (int64)Price * Qty;
+	if (Cost > Cash)
+	{
+		OutMsg = FText::FromString(TEXT("You don't have that kind of cash."));
+		return false;
+	}
+	if (GetUsedCapacity() + Qty > CoatCapacity)
+	{
+		OutMsg = FText::FromString(TEXT("Your trench coat can't hold that much."));
+		return false;
+	}
+
+	Cash -= (int32)Cost;
+	Inventory[GoodIdx] += Qty;
+	OutMsg = FText::FromString(FString::Printf(TEXT("Bought %d %s for %s."),
+		Qty, *Goods[GoodIdx].Name.ToString(), *FormatMoney((int32)Cost)));
+	return true;
+}
+
+bool ADWGameMode::BuyMax(int32 MarketIdx, int32 GoodIdx, FText& OutMsg)
+{
+	const int32 Price = GetPrice(MarketIdx, GoodIdx);
+	if (Price <= 0)
+	{
+		return false;
+	}
+	const int32 Afford = Cash / Price;
+	const int32 Fit = GetFreeCapacity();
+	const int32 Qty = FMath::Min(Afford, Fit);
+	if (Qty <= 0)
+	{
+		OutMsg = FText::FromString(TEXT("You can't afford even one, or you have no room."));
+		return false;
+	}
+	return Buy(MarketIdx, GoodIdx, Qty, OutMsg);
+}
+
+bool ADWGameMode::Sell(int32 MarketIdx, int32 GoodIdx, int32 Qty, FText& OutMsg)
+{
+	if (bRunOver || Qty <= 0 || !Markets.IsValidIndex(MarketIdx) || GoodIdx < 0 || GoodIdx >= DW_NumDrugs)
+	{
+		return false;
+	}
+	if (Inventory[GoodIdx] < Qty)
+	{
+		OutMsg = FText::FromString(TEXT("You don't have that many."));
+		return false;
+	}
+
+	const int32 Price = GetPrice(MarketIdx, GoodIdx);
+	const int32 Total = Price * Qty;
+	Inventory[GoodIdx] -= Qty;
+	Cash += Total;
+	OutMsg = FText::FromString(FString::Printf(TEXT("Sold %d %s for %s."),
+		Qty, *Goods[GoodIdx].Name.ToString(), *FormatMoney(Total)));
+	return true;
+}
+
+bool ADWGameMode::SellAll(int32 MarketIdx, int32 GoodIdx, FText& OutMsg)
+{
+	return Sell(MarketIdx, GoodIdx, Inventory[GoodIdx], OutMsg);
+}
+
+// ----------------------------------------------------------------------------- bank / loan / stash
+
+bool ADWGameMode::Deposit(int32 Amount, FText& OutMsg)
+{
+	Amount = FMath::Min(Amount, Cash);
+	if (Amount <= 0)
+	{
+		OutMsg = FText::FromString(TEXT("Nothing to deposit."));
+		return false;
+	}
+	Cash -= Amount;
+	Bank += Amount;
+	OutMsg = FText::FromString(FString::Printf(TEXT("Deposited %s. The teller doesn't look up."), *FormatMoney(Amount)));
+	return true;
+}
+
+bool ADWGameMode::Withdraw(int32 Amount, FText& OutMsg)
+{
+	Amount = FMath::Min(Amount, Bank);
+	if (Amount <= 0)
+	{
+		OutMsg = FText::FromString(TEXT("Nothing to withdraw."));
+		return false;
+	}
+	Bank -= Amount;
+	Cash += Amount;
+	OutMsg = FText::FromString(FString::Printf(TEXT("Withdrew %s."), *FormatMoney(Amount)));
+	return true;
+}
+
+bool ADWGameMode::Borrow(int32 Amount, FText& OutMsg)
+{
+	if (Amount <= 0)
+	{
+		return false;
+	}
+	if (Debt + Amount > 40000)
+	{
+		OutMsg = FText::FromString(TEXT("The shark laughs. 'You're already in too deep, pal.'"));
+		return false;
+	}
+	Cash += Amount;
+	Debt += Amount;
+	OutMsg = FText::FromString(FString::Printf(TEXT("Borrowed %s. The interest clock starts now."), *FormatMoney(Amount)));
+	return true;
+}
+
+bool ADWGameMode::Repay(int32 Amount, FText& OutMsg)
+{
+	Amount = FMath::Min3(Amount, Cash, Debt);
+	if (Amount <= 0)
+	{
+		OutMsg = FText::FromString(TEXT("Nothing to repay."));
+		return false;
+	}
+	Cash -= Amount;
+	Debt -= Amount;
+	OutMsg = FText::FromString(FString::Printf(TEXT("Paid back %s. Debt now %s."),
+		*FormatMoney(Amount), *FormatMoney(Debt)));
+	return true;
+}
+
+bool ADWGameMode::StoreToStash(int32 GoodIdx, int32 Qty, FText& OutMsg)
+{
+	if (GoodIdx < 0 || GoodIdx >= DW_NumDrugs || Inventory[GoodIdx] <= 0)
+	{
+		return false;
+	}
+	Qty = FMath::Min(Qty, Inventory[GoodIdx]);
+	Inventory[GoodIdx] -= Qty;
+	Stash[GoodIdx] += Qty;
+	OutMsg = FText::FromString(FString::Printf(TEXT("Stashed %d %s."), Qty, *Goods[GoodIdx].Name.ToString()));
+	return true;
+}
+
+bool ADWGameMode::TakeFromStash(int32 GoodIdx, int32 Qty, FText& OutMsg)
+{
+	if (GoodIdx < 0 || GoodIdx >= DW_NumDrugs || Stash[GoodIdx] <= 0)
+	{
+		return false;
+	}
+	Qty = FMath::Min(Qty, Stash[GoodIdx]);
+	if (GetUsedCapacity() + Qty > CoatCapacity)
+	{
+		Qty = GetFreeCapacity();
+	}
+	if (Qty <= 0)
+	{
+		OutMsg = FText::FromString(TEXT("Your coat is already full."));
+		return false;
+	}
+	Stash[GoodIdx] -= Qty;
+	Inventory[GoodIdx] += Qty;
+	OutMsg = FText::FromString(FString::Printf(TEXT("Took %d %s from the stash."), Qty, *Goods[GoodIdx].Name.ToString()));
+	return true;
+}
+
+bool ADWGameMode::UpgradeCoat(FText& OutMsg)
+{
+	const int32 Cost = 1500;
+	if (CoatCapacity >= 200)
+	{
+		OutMsg = FText::FromString(TEXT("This coat has no more pockets to sew."));
+		return false;
+	}
+	if (Cash < Cost)
+	{
+		OutMsg = FText::FromString(TEXT("You need $1,500 for a bigger coat."));
+		return false;
+	}
+	Cash -= Cost;
+	CoatCapacity = FMath::Min(200, CoatCapacity + 25);
+	OutMsg = FText::FromString(FString::Printf(TEXT("New coat, more pockets. Capacity now %d."), CoatCapacity));
+	return true;
+}
+
+bool ADWGameMode::Heal(int32 Points, FText& OutMsg)
+{
+	const int32 Missing = MaxHealth - Health;
+	Points = FMath::Clamp(Points, 0, Missing);
+	const int32 Cost = Points * 150;
+	if (Points <= 0)
+	{
+		OutMsg = FText::FromString(TEXT("You're already patched up."));
+		return false;
+	}
+	if (Cash < Cost)
+	{
+		Points = Cash / 150;
+	}
+	const int32 ActualCost = Points * 150;
+	if (Points <= 0)
+	{
+		OutMsg = FText::FromString(TEXT("You can't afford treatment."));
+		return false;
+	}
+	Cash -= ActualCost;
+	Health += Points;
+	OutMsg = FText::FromString(FString::Printf(TEXT("Patched up %d HP for %s."), Points, *FormatMoney(ActualCost)));
+	return true;
+}
+
+bool ADWGameMode::BuyGun(FText& OutMsg)
+{
+	if (Guns > 0)
+	{
+		OutMsg = FText::FromString(TEXT("You already have a piece."));
+		return false;
+	}
+	const int32 Cost = 2500;
+	if (Cash < Cost)
+	{
+		OutMsg = FText::FromString(TEXT("The dealer shakes his head. 'Come back with real money.'"));
+		return false;
+	}
+	Cash -= Cost;
+	Guns = 1;
+	OutMsg = FText::FromString(TEXT("You bought a revolver with no serial number. Fight odds improved."));
+	return true;
+}
+
+// ----------------------------------------------------------------------------- time & districts
+
+void ADWGameMode::ApplyInterest()
+{
+	Debt = FMath::RoundToInt(Debt * 1.06f);
+	Bank = FMath::RoundToInt(Bank * 1.03f);
+}
+
+void ADWGameMode::AdvanceDay(const FString& Reason)
+{
+	if (bRunOver)
+	{
+		return;
+	}
+
+	++Day;
+	ApplyInterest();
+	Heat = FMath::Clamp(Heat + 2, 0, 100);
+	RollPrices();
+
+	if (ADWPlayerController* PC = GetDWPlayerController())
+	{
+		PC->ShowToast(FString::Printf(TEXT("Day %d of %d. %s"), Day, MaxDays, *Reason), 6.f);
+	}
+
+	if (Day > MaxDays)
+	{
+		FinishRun(TEXT("Thirty days gone. The loan shark wants his money, and the city moves on."));
+		return;
+	}
+
+	MaybeTriggerEvent();
+}
+
+void ADWGameMode::EnterDistrict(int32 DistrictIndex)
+{
+	if (bRunOver || DistrictIndex == CurrentDistrictIndex)
+	{
+		return;
+	}
+	if (!DistrictNames.IsValidIndex(DistrictIndex))
+	{
+		return;
+	}
+
+	CurrentDistrictIndex = DistrictIndex;
+	CurrentDistrict = DistrictNames[DistrictIndex].ToString();
+
+	AdvanceDay(FString::Printf(TEXT("You make your way into %s."), *CurrentDistrict));
+}
+
+// ----------------------------------------------------------------------------- events
+
+int32 ADWGameMode::RandomInt(int32 Min, int32 Max) const
+{
+	return Rng.RandRange(Min, Max);
+}
+
+float ADWGameMode::RandomFloat() const
+{
+	return Rng.FRand();
+}
+
+void ADWGameMode::MaybeTriggerEvent()
+{
+	const float Chance = FMath::Clamp(0.42f + Heat / 260.f, 0.f, 0.85f);
+	if (RandomFloat() > Chance)
+	{
+		return;
+	}
+	RollEvent();
+}
+
+void ADWGameMode::RollEvent()
+{
+	ADWPlayerController* PC = GetDWPlayerController();
+	if (!PC || bRunOver)
+	{
+		return;
+	}
+
+	struct FWeighted { int32 Type; int32 Weight; };
+	TArray<FWeighted> Pool = {
+		{ 1, 18 + Heat / 2 }, // police
+		{ 2, 15 },            // mugging
+		{ 3, 10 },            // crash
+		{ 4, 10 },            // spike
+		{ 5, 10 },            // found stash
+		{ 6, 12 },            // cheap offer
+		{ 7, 8 }              // tip-off
+	};
+
+	int32 TotalWeight = 0;
+	for (const FWeighted& W : Pool)
+	{
+		TotalWeight += W.Weight;
+	}
+	int32 Pick = RandomInt(0, TotalWeight - 1);
+	int32 Type = 1;
+	for (const FWeighted& W : Pool)
+	{
+		if (Pick < W.Weight)
+		{
+			Type = W.Type;
+			break;
+		}
+		Pick -= W.Weight;
+	}
+
+	PendingEvent = Type;
+	EventGood = RandomInt(0, DW_NumDrugs - 1);
+	EventMarket = RandomInt(0, 3);
+	EventQty = 0;
+	EventPrice = 0;
+
+	TArray<FDWEventOption> Options;
+	FText Title;
+	FText Body;
+
+	switch (Type)
+	{
+	case 1:
+	{
+		Title = FText::FromString(TEXT("SHAKEDOWN"));
+		EventPrice = 250 + Heat * 7 + RandomInt(0, 150);
+		Body = FText::FromString(FString::Printf(
+			TEXT("A cruiser rolls up on you. 'You look like you're carrying more than groceries,' the cop says, tapping his nightstick. His partner is already out of the car. You're carrying %d heat."),
+			Heat));
+		Options.Add({ FText::FromString(TEXT("RUN FOR IT")), 1 });
+		Options.Add({ FText::FromString(FString::Printf(TEXT("BRIBE HIM (%s)"), *FormatMoney(EventPrice))), 2 });
+		Options.Add({ FText::FromString(TEXT("FIGHT")), 3 });
+		break;
+	}
+	case 2:
+	{
+		Title = FText::FromString(TEXT("MUGGING"));
+		Body = FText::FromString(TEXT("Two kids with a box cutter step out of an alley. 'Empty the pockets, old man.'"));
+		Options.Add({ FText::FromString(TEXT("HAND OVER YOUR CASH")), 1 });
+		Options.Add({ FText::FromString(TEXT("SWING FIRST")), 2 });
+		break;
+	}
+	case 3:
+	{
+		const FString GoodName = Goods[EventGood].Name.ToString();
+		const FString MarketName = DistrictNames[EventMarket + 1].ToString();
+		Markets[EventMarket].Prices[EventGood] = FMath::Max(25,
+			FMath::RoundToInt(Markets[EventMarket].Prices[EventGood] * 0.55f));
+		Title = FText::FromString(TEXT("MARKET CRASH"));
+		Body = FText::FromString(FString::Printf(
+			TEXT("Cops kicked in a stash house uptown and every dealer is dumping product. %s prices just fell through the floor in %s."),
+			*GoodName, *MarketName));
+		Options.Add({ FText::FromString(TEXT("DAMN.")), 1 });
+		break;
+	}
+	case 4:
+	{
+		const FString GoodName = Goods[EventGood].Name.ToString();
+		const FString MarketName = DistrictNames[EventMarket + 1].ToString();
+		Markets[EventMarket].Prices[EventGood] = FMath::RoundToInt(
+			Markets[EventMarket].Prices[EventGood] * 1.65f);
+		Title = FText::FromString(TEXT("MARKET SPIKE"));
+		Body = FText::FromString(FString::Printf(
+			TEXT("A shipment went missing off a freighter. %s is suddenly worth its weight in gold in %s."),
+			*GoodName, *MarketName));
+		Options.Add({ FText::FromString(TEXT("GOOD TO KNOW.")), 1 });
+		break;
+	}
+	case 5:
+	{
+		const int32 Found = RandomInt(1, 4);
+		const FString GoodName = Goods[EventGood].Name.ToString();
+		const int32 Fit = FMath::Min(Found, GetFreeCapacity());
+		Inventory[EventGood] += Fit;
+		Title = FText::FromString(TEXT("FOUND STASH"));
+		Body = Fit > 0
+			? FText::FromString(FString::Printf(TEXT("Behind a dumpster: a sandwich bag with %d hits of %s. Finders keepers. You pocket %d."), Found, *GoodName, Fit))
+			: FText::FromString(FString::Printf(TEXT("Behind a dumpster: %d hits of %s. Your coat is too full to take any."), Found, *GoodName));
+		Options.Add({ FText::FromString(TEXT("NICE.")), 1 });
+		break;
+	}
+	case 6:
+	{
+		EventQty = RandomInt(5, 20);
+		const int32 MarketPrice = GetPrice(EventMarket, EventGood);
+		EventPrice = FMath::Max(10, FMath::RoundToInt(MarketPrice * 0.55f));
+		const FString GoodName = Goods[EventGood].Name.ToString();
+		Title = FText::FromString(TEXT("CHEAP OFFER"));
+		Body = FText::FromString(FString::Printf(
+			TEXT("A nervous guy in a tracksuit opens his jacket. '%d %s, %s each. No questions.'"),
+			EventQty, *GoodName, *FormatMoney(EventPrice)));
+		Options.Add({ FText::FromString(FString::Printf(TEXT("BUY (%s)"), *FormatMoney(EventPrice * EventQty))), 1 });
+		Options.Add({ FText::FromString(TEXT("WALK AWAY")), 2 });
+		break;
+	}
+	case 7:
+	default:
+	{
+		int32 BestMarket = 0;
+		for (int32 M = 1; M < Markets.Num(); ++M)
+		{
+			if (GetPrice(M, EventGood) > GetPrice(BestMarket, EventGood))
+			{
+				BestMarket = M;
+			}
+		}
+		EventMarket = BestMarket;
+		const FString GoodName = Goods[EventGood].Name.ToString();
+		const FString MarketName = DistrictNames[BestMarket + 1].ToString();
+		Title = FText::FromString(TEXT("TIP-OFF"));
+		Body = FText::FromString(FString::Printf(
+			TEXT("A guy at the bar leans in: '%s is paying top dollar in %s right now. Don't tell anyone I said so.'"),
+			*GoodName, *MarketName));
+		Options.Add({ FText::FromString(TEXT("APPRECIATE IT.")), 1 });
+		break;
+	}
+	}
+
+	PC->BeginEvent(Title, Body, Options);
+}
+
+void ADWGameMode::ResolveEvent(int32 Choice)
+{
+	if (Choice == -1 || PendingEvent == 0)
+	{
+		PendingEvent = 0;
+		return;
+	}
+
+	ADWPlayerController* PC = GetDWPlayerController();
+	const int32 Type = PendingEvent;
+	PendingEvent = 0;
+	FText Result;
+
+	switch (Type)
+	{
+	case 1: // police
+	{
+		if (Choice == 1) // run
+		{
+			if (RandomFloat() < 0.62f)
+			{
+				Heat = FMath::Clamp(Heat + 5, 0, 100);
+				Result = FText::FromString(TEXT("You duck into a stairwell and keep moving. The cruiser rolls past. Heat +5."));
+			}
+			else
+			{
+				Heat = FMath::Clamp(Heat + 12, 0, 100);
+				const int32 Lost = Cash / 3;
+				Cash -= Lost;
+				for (int32 G = 0; G < DW_NumDrugs; ++G)
+				{
+					if (Inventory[G] > 0 && RandomFloat() < 0.4f)
+					{
+						Inventory[G] -= Inventory[G] / 2;
+					}
+				}
+				Health = FMath::Max(1, Health - 3);
+				Result = FText::FromString(FString::Printf(
+					TEXT("He catches your collar, cracks you across the ribs, and takes %s plus a handful of product. Heat +12, -3 HP."),
+					*FormatMoney(Lost)));
+			}
+		}
+		else if (Choice == 2) // bribe
+		{
+			if (Cash >= EventPrice)
+			{
+				Cash -= EventPrice;
+				Heat = FMath::Clamp(Heat - 15, 0, 100);
+				Result = FText::FromString(FString::Printf(
+					TEXT("The cop pockets %s without counting it. 'Have a safe night.' Heat -15."),
+					*FormatMoney(EventPrice)));
+			}
+			else
+			{
+				const int32 Lost = Cash;
+				Cash = 0;
+				Heat = FMath::Clamp(Heat + 10, 0, 100);
+				Result = FText::FromString(FString::Printf(
+					TEXT("You don't have the bribe. He takes the %s in your wallet and tells you to get lost. Heat +10."),
+					*FormatMoney(Lost)));
+			}
+		}
+		else // fight
+		{
+			const float Chance = 0.25f + (Guns > 0 ? 0.45f : 0.f);
+			if (RandomFloat() < Chance)
+			{
+				Heat = FMath::Clamp(Heat + 25, 0, 100);
+				Result = FText::FromString(TEXT("You catch him flush on the jaw. His partner drags him back to the cruiser. You walk away fast. Heat +25."));
+			}
+			else
+			{
+				Heat = FMath::Clamp(Heat + 18, 0, 100);
+				const int32 Lost = Cash / 2;
+				Cash -= Lost;
+				Health -= 9;
+				if (Health <= 0)
+				{
+					FinishRun(TEXT("You swung at a cop and lost. The street keeps what's left of you."));
+					return;
+				}
+				Result = FText::FromString(FString::Printf(
+					TEXT("He works you over with the nightstick and takes %s. You crawl home. -9 HP, Heat +18."),
+					*FormatMoney(Lost)));
+			}
+		}
+		break;
+	}
+	case 2: // mugging
+	{
+		if (Choice == 1)
+		{
+			const int32 Lost = Cash / 4;
+			Cash -= Lost;
+			Result = FText::FromString(FString::Printf(
+				TEXT("You hand over %s. They jog off laughing. Cheap lesson."),
+				*FormatMoney(Lost)));
+		}
+		else
+		{
+			if (RandomFloat() < 0.55f)
+			{
+				Health = FMath::Max(1, Health - 2);
+				Result = FText::FromString(TEXT("You crack the first one with a right hook. They scatter. -2 HP, wallet intact."));
+			}
+			else
+			{
+				const int32 Lost = (Cash * 2) / 5;
+				Cash -= Lost;
+				Health = FMath::Max(1, Health - 4);
+				Result = FText::FromString(FString::Printf(
+					TEXT("The box cutter finds your arm. They take %s and leave you bleeding. -4 HP."),
+					*FormatMoney(Lost)));
+			}
+		}
+		break;
+	}
+	case 6: // cheap offer
+	{
+		if (Choice == 1)
+		{
+			const int64 Cost = (int64)EventPrice * EventQty;
+			if (Cost > Cash)
+			{
+				Result = FText::FromString(TEXT("You don't have enough cash. He melts back into the alley."));
+			}
+			else if (GetUsedCapacity() + EventQty > CoatCapacity)
+			{
+				Result = FText::FromString(TEXT("Your coat can't fit the whole lot. He's not splitting it. Deal's off."));
+			}
+			else
+			{
+				Cash -= (int32)Cost;
+				Inventory[EventGood] += EventQty;
+				Heat = FMath::Clamp(Heat + 6, 0, 100);
+				Result = FText::FromString(FString::Printf(TEXT("You take all %d %s for %s. Heat +6."),
+					EventQty, *Goods[EventGood].Name.ToString(), *FormatMoney((int32)Cost)));
+			}
+		}
+		else
+		{
+			Result = FText::FromString(TEXT("You keep walking. He's gone before you turn the corner."));
+		}
+		break;
+	}
+	default:
+		Result = FText::FromString(TEXT("The moment passes."));
+		break;
+	}
+
+	if (!bRunOver)
+	{
+		PC->ShowEventResult(Result);
+	}
+}
+
+// ----------------------------------------------------------------------------- end of run
+
+void ADWGameMode::FinishRun(const FString& Reason)
+{
+	if (bRunOver)
+	{
+		return;
+	}
+	bRunOver = true;
+	RunOverReason = Reason;
+
+	if (ADWPlayerController* PC = GetDWPlayerController())
+	{
+		PC->BeginEvent(FText::FromString(TEXT("RUN OVER")), FText::FromString(Reason),
+			{ { FText::FromString(TEXT("SEE THE NUMBERS")), 1 } });
+		PC->SetScreen(EDWScreen::Summary);
+	}
+}
+
+void ADWGameMode::RestartRun()
+{
+	if (ADWPlayerController* PC = GetDWPlayerController())
+	{
+		PC->RestartRun();
+	}
+}
+
+ADWPlayerController* ADWGameMode::GetDWPlayerController() const
+{
+	return Cast<ADWPlayerController>(UGameplayStatics::GetPlayerController(this, 0));
+}
+
+// ----------------------------------------------------------------------------- city block
+
+void ADWGameMode::BuildCity()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	// Ground and roads.
+	SpawnBox(World, FVector(0.f, 0.f, -50.f), FVector(15000.f, 15000.f, 100.f), FLinearColor(0.035f, 0.035f, 0.04f));
+	SpawnBox(World, FVector(0.f, 0.f, 4.f), FVector(16000.f, 820.f, 8.f), FLinearColor(0.015f, 0.015f, 0.02f), FRotator(0.f, 45.f, 0.f));
+	SpawnBox(World, FVector(0.f, 0.f, 4.f), FVector(16000.f, 820.f, 8.f), FLinearColor(0.015f, 0.015f, 0.02f), FRotator(0.f, -45.f, 0.f));
+
+	// Plazas under each district + the Bronx hub.
+	for (int32 D = 0; D < 5; ++D)
+	{
+		const FVector Center = DistrictCenters[D];
+		SpawnBox(World, Center + FVector(0.f, 0.f, 8.f), FVector(1800.f, 1800.f, 16.f),
+			FLinearColor(0.16f, 0.15f, 0.14f));
+	}
+
+	// District signs.
+	for (int32 D = 1; D < 5; ++D)
+	{
+		const FVector Center = DistrictCenters[D];
+		const FVector ToCenter = (FVector(0.f, 0.f, 0.f) - Center).GetSafeNormal2D();
+		const FVector SignPos = Center + ToCenter * 1050.f + FVector(0.f, 0.f, 420.f);
+		SpawnSign(World, DistrictNames[D].ToString(), SignPos, DistrictColors[D],
+			ToCenter.Rotation(), 230.f);
+	}
+	SpawnSign(World, TEXT("THE BRONX"), FVector(0.f, 1250.f, 420.f), DistrictColors[0],
+		FRotator(0.f, 180.f, 0.f), 230.f);
+
+	// Building blocks.
+	for (float X = -6600.f; X <= 6600.f; X += 1100.f)
+	{
+		for (float Y = -6600.f; Y <= 6600.f; Y += 1100.f)
+		{
+			if (FMath::Abs(X) < 1300.f && FMath::Abs(Y) < 1300.f)
+			{
+				continue;
+			}
+			// Keep the diagonal roads clear.
+			if (FMath::Abs(Y - X) < 1000.f || FMath::Abs(Y + X) < 1000.f)
+			{
+				continue;
+			}
+			bool bNearDistrict = false;
+			for (int32 D = 0; D < 5; ++D)
+			{
+				if (FVector::Dist2D(FVector(X, Y, 0.f), DistrictCenters[D]) < 1450.f)
+				{
+					bNearDistrict = true;
+					break;
+				}
+			}
+			if (bNearDistrict || RandomFloat() < 0.22f)
+			{
+				continue;
+			}
+
+			const float Height = RandomInt(700, 3200);
+			const float Width = RandomInt(600, 1000);
+			const float Depth = RandomInt(600, 1000);
+			const float Shade = Rng.FRandRange(0.05f, 0.22f);
+			const FLinearColor Color = FLinearColor(Shade, Shade * Rng.FRandRange(0.95f, 1.1f), Shade * 1.15f);
+			SpawnBox(World, FVector(X, Y, Height * 0.5f), FVector(Width, Depth, Height), Color);
+		}
+	}
+
+	// Invisible-ish boundary walls to keep the player on the block.
+	const FLinearColor WallColor(0.08f, 0.08f, 0.09f);
+	SpawnBox(World, FVector(7500.f, 0.f, 700.f), FVector(300.f, 15000.f, 1400.f), WallColor);
+	SpawnBox(World, FVector(-7500.f, 0.f, 700.f), FVector(300.f, 15000.f, 1400.f), WallColor);
+	SpawnBox(World, FVector(0.f, 7500.f, 700.f), FVector(15000.f, 300.f, 1400.f), WallColor);
+	SpawnBox(World, FVector(0.f, -7500.f, 700.f), FVector(15000.f, 300.f, 1400.f), WallColor);
+
+	// Hotspots.
+	auto AddSpot = [World](EDWSpot Type, int32 Market, const FVector& Location, const FString& Label,
+		const FLinearColor& Color)
+	{
+		FTransform Xf(FRotator::ZeroRotator, Location + FVector(0.f, 0.f, 20.f));
+		ADWInteractable* Spot = World->SpawnActorDeferred<ADWInteractable>(
+			ADWInteractable::StaticClass(), Xf);
+		if (Spot)
+		{
+			Spot->SpotType = Type;
+			Spot->MarketIndex = Market;
+			Spot->LabelText = FText::FromString(Label);
+			Spot->AccentColor = Color;
+			Spot->FinishSpawning(Xf);
+		}
+	};
+
+	AddSpot(EDWSpot::Bank, 0, FVector(-500.f, 0.f, 0.f), TEXT("BANK"), FLinearColor(0.9f, 0.85f, 0.55f));
+	AddSpot(EDWSpot::LoanShark, 0, FVector(500.f, 0.f, 0.f), TEXT("LOAN SHARK"), FLinearColor(0.9f, 0.3f, 0.3f));
+	AddSpot(EDWSpot::Stash, 0, FVector(0.f, 500.f, 0.f), TEXT("STASH"), FLinearColor(0.6f, 0.6f, 0.75f));
+	AddSpot(EDWSpot::Apartment, 0, FVector(0.f, -500.f, 0.f), TEXT("YOUR APARTMENT"), FLinearColor(0.95f, 0.8f, 0.45f));
+
+	AddSpot(EDWSpot::Market, 0, DistrictCenters[1], TEXT("DOWNTOWN MARKET"), DistrictColors[1]);
+	AddSpot(EDWSpot::Market, 1, DistrictCenters[2], TEXT("DOCKS MARKET"), DistrictColors[2]);
+	AddSpot(EDWSpot::Market, 2, DistrictCenters[3], TEXT("SUBURBS MARKET"), DistrictColors[3]);
+	AddSpot(EDWSpot::Market, 3, DistrictCenters[4], TEXT("INDUSTRIAL MARKET"), DistrictColors[4]);
+
+	AddSpot(EDWSpot::Clinic, 0, DistrictCenters[3] + FVector(-500.f, -500.f, 0.f), TEXT("CLINIC"), FLinearColor(0.95f, 0.55f, 0.6f));
+	AddSpot(EDWSpot::Dealer, 0, DistrictCenters[2] + FVector(-500.f, 500.f, 0.f), TEXT("DEALER"), FLinearColor(0.95f, 0.75f, 0.2f));
+
+	// Lighting / atmosphere.
+	if (ADirectionalLight* Sun = World->SpawnActor<ADirectionalLight>(
+		FVector(0.f, 0.f, 3000.f), FRotator(-38.f, 35.f, 0.f)))
+	{
+		if (UDirectionalLightComponent* LightComp = Cast<UDirectionalLightComponent>(Sun->GetLightComponent()))
+		{
+			LightComp->SetAtmosphereSunLight(true);
+		}
+	}
+	World->SpawnActor<ASkyAtmosphere>(FVector::ZeroVector, FRotator::ZeroRotator);
+	if (ASkyLight* SkyLight = World->SpawnActor<ASkyLight>(FVector(0.f, 0.f, 1000.f), FRotator::ZeroRotator))
+	{
+		if (USkyLightComponent* SkyComp = SkyLight->GetLightComponent())
+		{
+			SkyComp->SetMobility(EComponentMobility::Movable);
+			SkyComp->bRealTimeCapture = true;
+			SkyComp->SetIntensity(1.f);
+		}
+	}
+	if (AExponentialHeightFog* Fog = World->SpawnActor<AExponentialHeightFog>(FVector(0.f, 0.f, 0.f), FRotator::ZeroRotator))
+	{
+		Fog->GetComponent()->SetFogDensity(0.012f);
+		Fog->GetComponent()->SetFogHeightFalloff(0.15f);
+	}
+
+	// Diagnostics so a headless/log-only smoke run can confirm the block spawned.
+	int32 MeshCount = 0;
+	int32 SignCount = 0;
+	int32 SpotCount = 0;
+	for (TActorIterator<AStaticMeshActor> It(World); It; ++It) { ++MeshCount; }
+	for (TActorIterator<ATextRenderActor> It(World); It; ++It) { ++SignCount; }
+	for (TActorIterator<ADWInteractable> It(World); It; ++It) { ++SpotCount; }
+	UE_LOG(LogTemp, Display, TEXT("[DW] BuildCity: meshes=%d textSigns=%d hotspots=%d"),
+		MeshCount, SignCount, SpotCount);
+}
+
+void ADWGameMode::RunSmokeTest()
+{
+	UWorld* World = GetWorld();
+	ADWPlayerController* PC = GetDWPlayerController();
+	if (!World || !PC || !PC->GetPawn())
+	{
+		UE_LOG(LogTemp, Error, TEXT("[DW] Smoke test FAILED: missing world/controller/pawn"));
+		return;
+	}
+
+	UE_LOG(LogTemp, Display,
+		TEXT("[DW] SMOKE 1: pawn=%s loc=%s screen=%d ui=%s uisize=%.0fx%.0f cash=%d debt=%d"),
+		*PC->GetPawn()->GetName(), *PC->GetPawn()->GetActorLocation().ToString(), (int32)PC->Screen,
+		PC->HasGameUI() ? TEXT("yes") : TEXT("NO"), PC->GetGameUISize().X, PC->GetGameUISize().Y,
+		Cash, Debt);
+
+	// Plain HUD shot (includes Slate so the HUD itself is verifiable).
+	FScreenshotRequest::RequestScreenshot(true, false);
+	UE_LOG(LogTemp, Display, TEXT("[DW] SMOKE shot: HUD+UI requested"));
+
+	// Open the Downtown market and make a small trade.
+	PC->OpenSpot(EDWSpot::Market, 0);
+	FText Msg;
+	const bool bBought = Buy(0, 4, 2, Msg);
+	UE_LOG(LogTemp, Display, TEXT("[DW] SMOKE trade-open: screen=%d buy=%d msg=%s cash=%d ludes=%d"),
+		(int32)PC->Screen, bBought ? 1 : 0, *Msg.ToString(), Cash, Inventory[4]);
+
+	FTimerHandle Handle;
+	GetWorldTimerManager().SetTimer(Handle, this, &ADWGameMode::SmokeStageTwo, 1.2f, false);
+}
+
+void ADWGameMode::SmokeStageTwo()
+{
+	ADWPlayerController* PC = GetDWPlayerController();
+	if (!PC)
+	{
+		return;
+	}
+
+	UE_LOG(LogTemp, Display, TEXT("[DW] SMOKE 2: trade screen=%d ui=%s"),
+		(int32)PC->Screen, PC->HasGameUI() ? TEXT("yes") : TEXT("NO"));
+	// Trade panel + HUD, with Slate included.
+	FScreenshotRequest::RequestScreenshot(true, false);
+
+	FText Msg;
+	const bool bSold = Sell(0, 4, 1, Msg);
+	UE_LOG(LogTemp, Display, TEXT("[DW] SMOKE sell=%d msg=%s cash=%d ludes=%d"),
+		bSold ? 1 : 0, *Msg.ToString(), Cash, Inventory[4]);
+
+	FTimerHandle Handle;
+	GetWorldTimerManager().SetTimer(Handle, this, &ADWGameMode::SmokeStageThree, 1.0f, false);
+}
+
+void ADWGameMode::SmokeStageThree()
+{
+	ADWPlayerController* PC = GetDWPlayerController();
+	if (!PC || !PC->GetPawn())
+	{
+		return;
+	}
+
+	PC->CloseScreen();
+
+	// Exercise the real district-crossing path: move to Downtown and let Tick notice.
+	PC->GetPawn()->SetActorLocation(FVector(3400.f, 3400.f, 150.f));
+	UE_LOG(LogTemp, Display, TEXT("[DW] SMOKE 3: closed screen=%d, moved pawn to %s"),
+		(int32)PC->Screen, *PC->GetPawn()->GetActorLocation().ToString());
+
+	FTimerHandle Handle;
+	GetWorldTimerManager().SetTimer(Handle, this, &ADWGameMode::SmokeStageFour, 2.5f, false);
+}
+
+void ADWGameMode::SmokeStageFour()
+{
+	ADWPlayerController* PC = GetDWPlayerController();
+	if (!PC)
+	{
+		return;
+	}
+
+	UE_LOG(LogTemp, Display, TEXT("[DW] SMOKE 4: day=%d district=%s idx=%d screen=%d heat=%d debt=%d"),
+		Day, *CurrentDistrict, CurrentDistrictIndex, (int32)PC->Screen, Heat, Debt);
+
+	if (PC->Screen == EDWScreen::Event)
+	{
+		UE_LOG(LogTemp, Display, TEXT("[DW] SMOKE event: title=%s options=%d"),
+			*PC->EventTitle.ToString(), PC->EventOptions.Num());
+		FScreenshotRequest::RequestScreenshot(true, false);
+		ResolveEvent(1);
+		UE_LOG(LogTemp, Display, TEXT("[DW] SMOKE event resolved: screen=%d pending=%d cash=%d"),
+			(int32)PC->Screen, PendingEvent, Cash);
+		PC->CloseScreen();
+	}
+
+	UE_LOG(LogTemp, Display, TEXT("[DW] SMOKE DONE. Requesting exit."));
+	PC->ConsoleCommand(TEXT("quit"));
+}
+
+AActor* ADWGameMode::ChoosePlayerStart_Implementation(AController* Player)
+{
+	AActor* Start = Super::ChoosePlayerStart_Implementation(Player);
+	if (!Start)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			Start = World->SpawnActor<APlayerStart>(APlayerStart::StaticClass(),
+				FVector(0.f, -1000.f, 200.f), FRotator(0.f, 90.f, 0.f));
+		}
+	}
+	return Start;
+}
