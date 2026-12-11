@@ -295,7 +295,8 @@ Plus 30 `MED_*` dressing actors: one market stall + shelf + barrel in front of e
 bazaar (`MED_Stall_*` at ±4000, ±4000), trees behind the bazaars and beside the
 guild/tavern/apothecary/blacksmith, a watchtower and brazier at the forge district,
 a well and cart near Old Town, a signpost, a tavern lantern and a treasure chest at
-the hideout. The eight placeholder NPCs (`NPC_*`) are unchanged.
+the hideout. The old placeholder NPCs have been replaced by the imported knight /
+baseMesh characters — see section 6f.
 
 Each `BLD_*` building has an invisible `BLDCOL_*` cube with **BlockAll** collision,
 resized to the MedievalPack body, so you can't walk through the walls.
@@ -559,17 +560,20 @@ Anim Blueprint (or replace it with the arms from your bought pack).
 
 ### 6f. Imported characters currently in the map (MedievalPack folder)
 
-Two extra characters were imported through the live editor MCP and placed as
-`CHAR_*` actors (the `NPC_*` placeholders are untouched). They are **multi-part
-assemblies** — several skeletal-mesh actors sharing one skeleton at the same
-transform — so they are not driven by `npc_placements.json`. The `CHAR_` prefix
-also means re-running `import_characters.py` will not delete them.
+Two characters were imported through the live editor MCP and placed as `CHAR_*`
+actors. **All eight placeholder NPCs have been removed** and replaced by them
+(see the mapping below); the placeholders' meshes/scripts still exist but are no
+longer placed. The knight is a **multi-part assembly** — several skeletal-mesh
+actors sharing one skeleton at the same transform — so it is not driven by
+`npc_placements.json`. The `CHAR_` prefix also means re-running
+`import_characters.py` will not delete them (but it *would* re-place the
+placeholders if you run it with `DW_PLACE_NPCS=1` and no `npc_placements.json`).
 
 | Character | Assets | Placed instances |
 | --- | --- | --- |
-| Knight (`knight2.blend` / `fbx\FBX\…`) | `Knight_2_body` + hauberk, pants, boots, gloves, belt, cloak, helmet, strap, bag on `Knight_2_body_Skeleton` | `CHAR_KnightA_*` at (-800, 550), yaw -35 (guild guard) |
-| Knight variant | `Knight2_skin_1` + same clothing parts | `CHAR_KnightB_*` at (3500, -2750), yaw -165 (blacksmith) |
-| Base villager (`base_mesh.fbx`) | combined `base_mesh` on `base_mesh_Skeleton` (24 parts merged by the importer) | `CHAR_BaseMesh_Tavern` at (-450, -1050), yaw 50; `CHAR_BaseMesh_OldTown` at (1150, -250), yaw 168 |
+| Knight (`knight2.blend` / `fbx\FBX\…`) | `Knight_2_body` + hauberk, pants, boots, gloves, belt, cloak, helmet, strap, bag on `Knight_2_body_Skeleton` | `CHAR_KnightA_*` at (-800, 550), yaw -35 (guild guard); `CHAR_KnightSmith_*` at (3120, -3120), yaw 135 (blacksmith — replaces the old GunDealer NPC) |
+| Knight variant | `Knight2_skin_1` + same clothing parts | `CHAR_KnightB_*` at (3500, -2750), yaw -165 (blacksmith guard) |
+| Base villager (`base_mesh.fbx`) | combined `base_mesh` on `base_mesh_Skeleton` (24 parts merged by the importer) | `CHAR_BaseMesh_MoneylenderA/B` at (±680, 0); `CHAR_BaseMesh_MarketNE/SE/SW/NW` at (±3660, ±3660); `CHAR_BaseMesh_Apothecary` at (-4120, -4120) — these replace the old LoanShark/MarketDealer/Clinic NPCs; plus extras `CHAR_BaseMesh_Tavern` at (-450, -1050), yaw 50 and `CHAR_BaseMesh_OldTown` at (1150, -250), yaw 168 |
 
 - Unreal assets: `/Game/Imported/Characters/Knight/…`, `/Game/Imported/Characters/BaseMesh/…`
 - Source files: `Content\Imported\MedievalPack\base_mesh.fbx`,
@@ -580,8 +584,16 @@ also means re-running `import_characters.py` will not delete them.
   but **not placed** — their origins are at the grip centre, so they need hand
   offsets (or sockets) to sit correctly. Add them in the editor by hand, or ask
   for socket placement.
-- No AnimBlueprints were supplied, so both characters stand in their reference
-  (T-pose-like) pose. Facing assumes the usual FBX→UE front of **+X**; if a
+- **Animation: neither pack contains any animation clips** (the folders hold
+  meshes only), so both characters stand in their reference (T-pose-like) pose.
+  The skeletons are animatable, but clips must come from somewhere:
+  (1) animations retargeted onto these skeletons (e.g. via an IK Retargeter from
+  UE Manny — bone names differ, so a direct AnimBlueprint swap will not work),
+  (2) animation packs made for these exact rigs, or
+  (3) simple idle loops authored in Blender and exported as FBX
+  (`SkeletalMeshTools.import_file` with `import_animations: true` + the skeleton),
+  then set as the component's anim class / single-node animation.
+  Facing assumes the usual FBX→UE front of **+X**; if a
   character faces sideways/backwards in game, rotate its `CHAR_*` actors by
   ±90°/180° in the editor (select all parts of that character together).
 - To move one: select all its `CHAR_<Name>_*` actors in the Outliner, move them
