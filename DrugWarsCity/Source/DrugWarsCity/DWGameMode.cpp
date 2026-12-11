@@ -71,6 +71,75 @@ namespace
 		return Actor;
 	}
 
+	// MedievalPack house bodies (/Game/Imported/MedievalPack/Buildings). Loaded once;
+	// empty if the assets are missing, in which case BuildCity falls back to boxes.
+	const TArray<UStaticMesh*>& GetMedievalHouseMeshes()
+	{
+		static TArray<UStaticMesh*> Meshes;
+		static bool bLoaded = false;
+		if (!bLoaded)
+		{
+			bLoaded = true;
+			const TCHAR* Paths[] = {
+				TEXT("/Game/Imported/MedievalPack/Buildings/SM_BLD_body_v01_01.SM_BLD_body_v01_01"),
+				TEXT("/Game/Imported/MedievalPack/Buildings/SM_BLD_body_v02_01.SM_BLD_body_v02_01"),
+				TEXT("/Game/Imported/MedievalPack/Buildings/SM_BLD_body_v03_01.SM_BLD_body_v03_01"),
+				TEXT("/Game/Imported/MedievalPack/Buildings/SM_BLD_body_v04_01.SM_BLD_body_v04_01"),
+				TEXT("/Game/Imported/MedievalPack/Buildings/SM_BLD_body_v05_01.SM_BLD_body_v05_01"),
+				TEXT("/Game/Imported/MedievalPack/Buildings/SM_BLD_body_v06_01.SM_BLD_body_v06_01"),
+				TEXT("/Game/Imported/MedievalPack/Buildings/SM_BLD_body_v07_01.SM_BLD_body_v07_01")
+			};
+			for (const TCHAR* Path : Paths)
+			{
+				if (UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, Path))
+				{
+					Meshes.Add(Mesh);
+				}
+			}
+		}
+		return Meshes;
+	}
+
+	// Spawn one pack house at ground level, scaled to fit the 11 m building grid,
+	// plus an invisible cube collider matching its footprint. Returns the house.
+	AStaticMeshActor* SpawnMedievalHouse(UWorld* World, const FVector& Location, UStaticMesh* Mesh, float Yaw)
+	{
+		if (!World || !Mesh)
+		{
+			return nullptr;
+		}
+		const FBoxSphereBounds Bounds = Mesh->GetBounds();
+		const FVector Extent = Bounds.BoxExtent;
+		const float MaxHorizontal = FMath::Max(Extent.X, Extent.Y) * 2.f;
+		const float Scale = FMath::Min(1.f, 980.f / FMath::Max(MaxHorizontal, 1.f));
+		const float Height = Extent.Z * 2.f * Scale;
+		const FRotator Rotation(0.f, Yaw, 0.f);
+
+		AStaticMeshActor* Actor = World->SpawnActor<AStaticMeshActor>(Location, Rotation);
+		if (!Actor)
+		{
+			return nullptr;
+		}
+		if (UStaticMeshComponent* Comp = Actor->GetStaticMeshComponent())
+		{
+			Comp->SetMobility(EComponentMobility::Static);
+			Comp->SetStaticMesh(Mesh);
+			Comp->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		}
+		Actor->SetActorScale3D(FVector(Scale));
+
+		// Invisible footprint collider (the pack meshes may not carry usable collision).
+		const FVector CenterOffset = Rotation.RotateVector(FVector(Bounds.Origin.X, Bounds.Origin.Y, 0.f)) * Scale;
+		const FVector ColliderSize(Extent.X * 2.f * Scale + 60.f, Extent.Y * 2.f * Scale + 60.f, Height);
+		if (AStaticMeshActor* Collider = SpawnBox(World, Location + CenterOffset + FVector(0.f, 0.f, Height * 0.5f),
+			ColliderSize, FLinearColor::Black, Rotation))
+		{
+			Collider->SetActorHiddenInGame(true);
+			Collider->GetStaticMeshComponent()->SetCollisionProfileName(TEXT("BlockAll"));
+		}
+		return Actor;
+	}
+
 	void SpawnSign(UWorld* World, const FString& Text, const FVector& Location, const FLinearColor& Color,
 		const FRotator& Rotation, float WorldSize = 180.f)
 	{
@@ -983,17 +1052,17 @@ void ADWGameMode::BuildCity()
 		return;
 	}
 
-	// Ground and roads.
-	SpawnBox(World, FVector(0.f, 0.f, -50.f), FVector(15000.f, 15000.f, 100.f), FLinearColor(0.035f, 0.035f, 0.04f));
-	SpawnBox(World, FVector(0.f, 0.f, 4.f), FVector(16000.f, 820.f, 8.f), FLinearColor(0.015f, 0.015f, 0.02f), FRotator(0.f, 45.f, 0.f));
-	SpawnBox(World, FVector(0.f, 0.f, 4.f), FVector(16000.f, 820.f, 8.f), FLinearColor(0.015f, 0.015f, 0.02f), FRotator(0.f, -45.f, 0.f));
+	// Ground (packed dirt) and dirt roads — kept light so the town does not read as night.
+	SpawnBox(World, FVector(0.f, 0.f, -50.f), FVector(15000.f, 15000.f, 100.f), FLinearColor(0.20f, 0.165f, 0.12f));
+	SpawnBox(World, FVector(0.f, 0.f, 4.f), FVector(16000.f, 820.f, 8.f), FLinearColor(0.30f, 0.26f, 0.21f), FRotator(0.f, 45.f, 0.f));
+	SpawnBox(World, FVector(0.f, 0.f, 4.f), FVector(16000.f, 820.f, 8.f), FLinearColor(0.30f, 0.26f, 0.21f), FRotator(0.f, -45.f, 0.f));
 
-	// Plazas under each district + the Bronx hub.
+	// Plazas under each district + the Old Town hub.
 	for (int32 D = 0; D < 5; ++D)
 	{
 		const FVector Center = DistrictCenters[D];
 		SpawnBox(World, Center + FVector(0.f, 0.f, 8.f), FVector(1800.f, 1800.f, 16.f),
-			FLinearColor(0.16f, 0.15f, 0.14f));
+			FLinearColor(0.38f, 0.34f, 0.28f));
 	}
 
 	// District signs.
@@ -1008,7 +1077,9 @@ void ADWGameMode::BuildCity()
 	SpawnSign(World, TEXT("OLD TOWN"), FVector(0.f, 1250.f, 420.f), DistrictColors[0],
 		FRotator(0.f, 180.f, 0.f), 230.f);
 
-	// Building blocks.
+	// Town houses: MedievalPack bodies on the building grid (square blocks are gone).
+	// Falls back to plain boxes only if the pack assets are missing.
+	const TArray<UStaticMesh*>& TownHouses = GetMedievalHouseMeshes();
 	for (float X = -6600.f; X <= 6600.f; X += 1100.f)
 	{
 		for (float Y = -6600.f; Y <= 6600.f; Y += 1100.f)
@@ -1035,14 +1106,14 @@ void ADWGameMode::BuildCity()
 			// Footprints of the authored landmark buildings (placed in the map by
 			// Scripts/import_buildings.py). Keep generated blocks off them.
 			const FVector ReservedCenters[] = {
-				FVector(-1500.f, 0.f, 0.f),      // bank
-				FVector(0.f, -1700.f, 0.f),      // pawn / hideout
-				FVector(4107.f, 4107.f, 0.f),    // downtown market
-				FVector(4107.f, -4107.f, 0.f),   // docks market
-				FVector(-4107.f, -4107.f, 0.f),  // suburbs market
-				FVector(-4107.f, 4107.f, 0.f),   // industrial market
-				FVector(-4607.f, -4607.f, 0.f),  // clinic
-				FVector(3607.f, -3607.f, 0.f)    // gun dealer
+				FVector(-1500.f, 0.f, 0.f),      // Merchants' Guild
+				FVector(0.f, -1700.f, 0.f),      // tavern / hideout
+				FVector(4107.f, 4107.f, 0.f),    // Market Square bazaar
+				FVector(4107.f, -4107.f, 0.f),   // Riverside bazaar
+				FVector(-4107.f, -4107.f, 0.f),  // Outskirts bazaar
+				FVector(-4107.f, 4107.f, 0.f),   // Forge District bazaar
+				FVector(-4607.f, -4607.f, 0.f),  // apothecary
+				FVector(3607.f, -3607.f, 0.f)    // blacksmith
 			};
 			for (const FVector& Reserved : ReservedCenters)
 			{
@@ -1058,17 +1129,26 @@ void ADWGameMode::BuildCity()
 				continue;
 			}
 
-			const float Height = RandomInt(700, 3200);
-			const float Width = RandomInt(600, 1000);
-			const float Depth = RandomInt(600, 1000);
-			const float Shade = Rng.FRandRange(0.05f, 0.22f);
-			const FLinearColor Color = FLinearColor(Shade, Shade * Rng.FRandRange(0.95f, 1.1f), Shade * 1.15f);
-			SpawnBox(World, FVector(X, Y, Height * 0.5f), FVector(Width, Depth, Height), Color);
+			if (!TownHouses.IsEmpty())
+			{
+				UStaticMesh* HouseMesh = TownHouses[RandomInt(0, TownHouses.Num() - 1)];
+				const float Yaw = static_cast<float>(RandomInt(0, 3)) * 90.f;
+				SpawnMedievalHouse(World, FVector(X, Y, 0.f), HouseMesh, Yaw);
+			}
+			else
+			{
+				const float Height = RandomInt(700, 3200);
+				const float Width = RandomInt(600, 1000);
+				const float Depth = RandomInt(600, 1000);
+				const float Shade = Rng.FRandRange(0.05f, 0.22f);
+				const FLinearColor Color = FLinearColor(Shade, Shade * Rng.FRandRange(0.95f, 1.1f), Shade * 1.15f);
+				SpawnBox(World, FVector(X, Y, Height * 0.5f), FVector(Width, Depth, Height), Color);
+			}
 		}
 	}
 
 	// Invisible-ish boundary walls to keep the player on the block.
-	const FLinearColor WallColor(0.08f, 0.08f, 0.09f);
+	const FLinearColor WallColor(0.28f, 0.22f, 0.16f);
 	SpawnBox(World, FVector(7500.f, 0.f, 700.f), FVector(300.f, 15000.f, 1400.f), WallColor);
 	SpawnBox(World, FVector(-7500.f, 0.f, 700.f), FVector(300.f, 15000.f, 1400.f), WallColor);
 	SpawnBox(World, FVector(0.f, 7500.f, 700.f), FVector(15000.f, 300.f, 1400.f), WallColor);
@@ -1104,13 +1184,26 @@ void ADWGameMode::BuildCity()
 	AddSpot(EDWSpot::Clinic, 0, DistrictCenters[3] + FVector(-500.f, -500.f, 0.f), TEXT("APOTHECARY"), FLinearColor(0.7f, 0.95f, 0.65f));
 	AddSpot(EDWSpot::Dealer, 0, DistrictCenters[2] + FVector(-500.f, 500.f, 0.f), TEXT("BLACKSMITH"), FLinearColor(0.95f, 0.55f, 0.2f));
 
-	// Lighting / atmosphere.
+	// Lighting / atmosphere — bright midday sun + sky fill so buildings are not in gloom.
 	if (ADirectionalLight* Sun = World->SpawnActor<ADirectionalLight>(
-		FVector(0.f, 0.f, 3000.f), FRotator(-38.f, 35.f, 0.f)))
+		FVector(0.f, 0.f, 3000.f), FRotator(-52.f, 35.f, 0.f)))
 	{
 		if (UDirectionalLightComponent* LightComp = Cast<UDirectionalLightComponent>(Sun->GetLightComponent()))
 		{
 			LightComp->SetAtmosphereSunLight(true);
+			LightComp->SetIntensity(5.f);
+			LightComp->SetLightColor(FLinearColor(1.f, 0.92f, 0.78f));
+		}
+	}
+	// Soft fill from the opposite side, no shadows, so shaded facades stay readable.
+	if (ADirectionalLight* Fill = World->SpawnActor<ADirectionalLight>(
+		FVector(0.f, 0.f, 3000.f), FRotator(-55.f, -135.f, 0.f)))
+	{
+		if (UDirectionalLightComponent* FillComp = Cast<UDirectionalLightComponent>(Fill->GetLightComponent()))
+		{
+			FillComp->SetIntensity(1.2f);
+			FillComp->SetCastShadows(false);
+			FillComp->SetLightColor(FLinearColor(0.75f, 0.82f, 1.f));
 		}
 	}
 	World->SpawnActor<ASkyAtmosphere>(FVector::ZeroVector, FRotator::ZeroRotator);
@@ -1120,13 +1213,13 @@ void ADWGameMode::BuildCity()
 		{
 			SkyComp->SetMobility(EComponentMobility::Movable);
 			SkyComp->bRealTimeCapture = true;
-			SkyComp->SetIntensity(1.f);
+			SkyComp->SetIntensity(2.5f);
 		}
 	}
 	if (AExponentialHeightFog* Fog = World->SpawnActor<AExponentialHeightFog>(FVector(0.f, 0.f, 0.f), FRotator::ZeroRotator))
 	{
-		Fog->GetComponent()->SetFogDensity(0.012f);
-		Fog->GetComponent()->SetFogHeightFalloff(0.15f);
+		Fog->GetComponent()->SetFogDensity(0.006f);
+		Fog->GetComponent()->SetFogHeightFalloff(0.25f);
 	}
 
 	// Diagnostics so a headless/log-only smoke run can confirm the block spawned.

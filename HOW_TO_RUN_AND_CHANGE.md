@@ -132,23 +132,25 @@ All in `ADWGameMode::BuildCity()` — one function, very readable:
 | What | Where (approx. line) |
 | --- | --- |
 | District positions | `DistrictCenters[]` at the top of the file, line 28 |
-| Ground / roads | lines 987–989 |
-| Buildings (height 700–3200, width/depth 600–1000, gap chance) | lines 1012–1046 |
-| Invisible walls keeping you in | lines 1049–1053 |
-| Sun angle, fog density, skylight | lines 1086–1108 |
+| Ground / roads (light dirt colours) | lines 1044–1046 |
+| Town houses (MedievalPack bodies) | grid loop in `BuildCity()`, helpers `GetMedievalHouseMeshes()` / `SpawnMedievalHouse()` near the top of the file |
+| Invisible walls keeping you in | after the building loop |
+| Sun angle/intensity, fill light, fog density, skylight | lighting block near the end of `BuildCity()` |
 
-Example — wider streets and taller towers: change the loop steps `1100.f` → `1400.f`
-(line 1012/1014) and `RandomInt(700, 3200)` → `RandomInt(1200, 4500)` (line 1039).
+The old square cube blocks are gone: the grid now spawns MedievalPack house bodies
+(scaled to fit the 11 m grid, each with an invisible footprint collider), falling
+back to plain boxes only if the pack assets are missing. The authored landmarks
+(guild, bazaars, apothecary, blacksmith…) are saved actors in the map — see **section 5**.
 
-The five authored landmarks (bank, markets, clinic…) are not generated here — they
-are assets placed in the map. See **section 5**.
+Example — wider spacing and bigger houses: change the loop steps `1100.f` → `1400.f`,
+and the `980.f` max-footprint value in `SpawnMedievalHouse()`.
 
 ### 3d. Move or add an interaction spot
 
 Bottom of `BuildCity()`, lines 1072–1083. Each line is one spot:
 
 ```cpp
-AddSpot(EDWSpot::Bank, 0, FVector(-500.f, 0.f, 0.f), TEXT("BANK"), FLinearColor(0.9f, 0.85f, 0.55f));
+AddSpot(EDWSpot::Bank, 0, FVector(-500.f, 0.f, 0.f), TEXT("MERCHANTS GUILD"), FLinearColor(0.9f, 0.85f, 0.55f));
 ```
 
 | Argument | Meaning |
