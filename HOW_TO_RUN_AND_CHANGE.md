@@ -557,6 +557,37 @@ the `ViewModel` component from **section 4e** and point it at the mesh
 small skeleton but no animations yet, so it will hang rigid until you add an
 Anim Blueprint (or replace it with the arms from your bought pack).
 
+### 6f. Imported characters currently in the map (MedievalPack folder)
+
+Two extra characters were imported through the live editor MCP and placed as
+`CHAR_*` actors (the `NPC_*` placeholders are untouched). They are **multi-part
+assemblies** — several skeletal-mesh actors sharing one skeleton at the same
+transform — so they are not driven by `npc_placements.json`. The `CHAR_` prefix
+also means re-running `import_characters.py` will not delete them.
+
+| Character | Assets | Placed instances |
+| --- | --- | --- |
+| Knight (`knight2.blend` / `fbx\FBX\…`) | `Knight_2_body` + hauberk, pants, boots, gloves, belt, cloak, helmet, strap, bag on `Knight_2_body_Skeleton` | `CHAR_KnightA_*` at (-800, 550), yaw -35 (guild guard) |
+| Knight variant | `Knight2_skin_1` + same clothing parts | `CHAR_KnightB_*` at (3500, -2750), yaw -165 (blacksmith) |
+| Base villager (`base_mesh.fbx`) | combined `base_mesh` on `base_mesh_Skeleton` (24 parts merged by the importer) | `CHAR_BaseMesh_Tavern` at (-450, -1050), yaw 50; `CHAR_BaseMesh_OldTown` at (1150, -250), yaw 168 |
+
+- Unreal assets: `/Game/Imported/Characters/Knight/…`, `/Game/Imported/Characters/BaseMesh/…`
+- Source files: `Content\Imported\MedievalPack\base_mesh.fbx`,
+  `knight2.blend`, and `fbx\FBX\Skin|Weapon\…` (modular knight parts).
+- Imported with `SkeletalMeshTools.import_file` (materials/textures on, no
+  animations/physics); clothing parts reuse the knight skeleton.
+- The knight's `SM_bulava` (mace) and `SM_shield` were imported as static meshes
+  but **not placed** — their origins are at the grip centre, so they need hand
+  offsets (or sockets) to sit correctly. Add them in the editor by hand, or ask
+  for socket placement.
+- No AnimBlueprints were supplied, so both characters stand in their reference
+  (T-pose-like) pose. Facing assumes the usual FBX→UE front of **+X**; if a
+  character faces sideways/backwards in game, rotate its `CHAR_*` actors by
+  ±90°/180° in the editor (select all parts of that character together).
+- To move one: select all its `CHAR_<Name>_*` actors in the Outliner, move them
+  together, `Ctrl+S`. To add more instances, duplicate the part actors (or the
+  whole set) in the editor — every part must move together.
+
 ---
 
 ## 7. Cheat sheet — "I want to change…"
@@ -579,6 +610,7 @@ Anim Blueprint (or replace it with the arms from your bought pack).
 | Mouse capture / smoothing | `Config\DefaultEngine.ini` | lines 19–23 |
 | Where NPCs stand | `Scripts\npc_placements.json` | one object per NPC |
 | Swap in a bought character | `Scripts\npc_placements.json` | `blueprint` (animated) or `mesh`, plus `scale`/`yaw` |
+| Move knight / baseMesh characters | editor Outliner (`CHAR_*`) | select all parts of the character, move together, `Ctrl+S` |
 | Find a pack's asset paths | `Scripts\list_character_assets.py` | run it, read `Scripts\character_assets.txt` |
 | Character/NPC shape | `Scripts\blender_build_characters.py` | one `build_*` function each |
 
