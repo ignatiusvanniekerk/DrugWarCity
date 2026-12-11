@@ -71,17 +71,20 @@ and quits. Check:
 
 Three layers, easy to tell apart:
 
-- **Runtime city (code).** `ADWGameMode::BuildCity()` spawns the streets, plazas and
-  the generic building blocks from one cube mesh every time you press Play
-  (`Source\DrugWarsCity\DWGameMode.cpp`, around line 978).
-- **Landmark buildings (assets).** Five authored facades (bank, market, clinic,
-  gun dealer, pawn shop) are imported static meshes, placed in the map as
-  `BLD_*` actors. See **section 5**.
-- **Characters (assets).** Eight mannequin NPCs stand at the hotspots as
-  `NPC_*` SkeletalMeshActors. See **section 6**.
+- **Runtime islands (code).** `ADWGameMode::BuildCity()` spawns the open-water
+  plane, five islands (Old Town hub + 4 districts) joined by bridges, plazas,
+  MedievalPack town houses and forest trees every time you press Play
+  (`Source\DrugWarsCity\DWGameMode.cpp`, `BuildCity()`). There are no boundary
+  walls: walk off an island edge and you fall in the water, then `Tick()`
+  returns you to the last shore.
+- **Landmark buildings (assets).** MedievalPack landmark bodies are placed in the
+  map as `BLD_*` actors, with AdvancedVillagePack cottage clusters (`MED_*`)
+  around each bazaar. See **section 5**.
+- **Characters (assets).** CR-pack characters (Manny skeleton, `ABP_Manny` idle) stand at the
+  hotspots as `CHAR_*` SkeletalMeshActors. See **section 6**.
 
 The map `Content\Maps\L_CityBlock_MVP.umap` holds the PlayerStart plus those placed
-actors; the rest of the block is generated at runtime. Hotspots ("BANK", "CLINIC"…)
+actors; the islands, bridges, houses and trees are generated at runtime. Hotspots ("MERCHANTS GUILD", "APOTHECARY"…)
 are `ADWInteractable`: a glowing cylinder + floating text + point light
 (`DWInteractable.cpp`). The HUD/menus are **Slate C++** (`Source\DrugWarsCity\UI\SDWGameUI.cpp`),
 not UMG widgets.
@@ -132,17 +135,19 @@ All in `ADWGameMode::BuildCity()` — one function, very readable:
 | What | Where (approx. line) |
 | --- | --- |
 | District positions | `DistrictCenters[]` at the top of the file, line 28 |
-| Ground / roads (light dirt colours) | lines 1044–1046 |
-| Town houses (MedievalPack bodies) | grid loop in `BuildCity()`, helpers `GetMedievalHouseMeshes()` / `SpawnMedievalHouse()` near the top of the file |
-| Forest (AdvancedVillagePack trees) | `GetForestTreeMeshes()` / `SpawnForestTree()`; trees fill housing gaps and ring the boundary |
-| Invisible walls keeping you in | after the building loop |
+| Water, islands, bridges, roads | start of `BuildCity()` (cylinder islands + bridge decks/rails/pillars) |
+| Town houses (MedievalPack bodies) | grid loop in `BuildCity()`, helpers `GetMedievalHouseMeshes()` / `SpawnMedievalHouse()` near the top of the file; land-only via `IsOnIsland()` |
+| Forest (AdvancedVillagePack trees) | `GetForestTreeMeshes()` / `SpawnForestTree()`; trees fill housing gaps on land |
+| Falling in water | `Tick()` in `DWGameMode.cpp` (`LastSafeGroundLocation` in the header) |
 | Sun angle/intensity, fill light, fog density, skylight | lighting block near the end of `BuildCity()` |
 
 The old square cube blocks are gone: the grid now spawns MedievalPack house bodies
 (scaled to fit the 11 m grid, each with an invisible footprint collider), falling
-back to plain boxes only if the pack assets are missing. Housing gaps are planted
-with AdvancedVillagePack trees, and a tree ring sits just inside the boundary walls,
-so the block reads as forest clearings; the ground is tinted mossy green. The authored landmarks
+back to plain boxes only if the pack assets are missing. Housing gaps on land are
+planted with AdvancedVillagePack trees, and the island grass is tinted mossy green.
+There are no boundary walls any more: the world is five islands in open water
+(hub + 4 districts at the same centres as before), joined by four bridges along
+the diagonals; falling off an edge returns you to the last shore. The authored landmarks
 (guild, bazaars, apothecary, blacksmith…) are saved actors in the map — see **section 5**.
 
 Example — wider spacing and bigger houses: change the loop steps `1100.f` → `1400.f`,
@@ -303,7 +308,7 @@ cottages (`SM_House_Var01/02`, `MED_House_<district>A/B/C`) spaced around the
 district centre (their positions are in `ReservedCenters[]`, so runtime houses and
 forest trees stay clear), four AdvancedVillagePack trees, a street light, barrel,
 crate and fence per town. The old placeholder NPCs have been replaced by the imported knight /
-baseMesh characters — see section 6f.
+CR characters — see section 6f.
 
 Each `BLD_*` building has an invisible `BLDCOL_*` cube with **BlockAll** collision,
 resized to the MedievalPack body, so you can't walk through the walls.
@@ -565,47 +570,43 @@ the `ViewModel` component from **section 4e** and point it at the mesh
 small skeleton but no animations yet, so it will hang rigid until you add an
 Anim Blueprint (or replace it with the arms from your bought pack).
 
-### 6f. Imported characters currently in the map (MedievalPack folder)
+### 6f. Characters currently in the map (CR pack, Manny skeleton)
 
-Two characters were imported through the live editor MCP and placed as `CHAR_*`
-actors. **All eight placeholder NPCs have been removed** and replaced by them
-(see the mapping below); the placeholders' meshes/scripts still exist but are no
-longer placed. The knight is a **multi-part assembly** — several skeletal-mesh
-actors sharing one skeleton at the same transform — so it is not driven by
-`npc_placements.json`. The `CHAR_` prefix also means re-running
-`import_characters.py` will not delete them (but it *would* re-place the
-placeholders if you run it with `DW_PLACE_NPCS=1` and no `npc_placements.json`).
+The FBX knight/baseMesh characters have been replaced by the native Unreal
+**CR pack** characters (`Content\CR`, added through Unreal). **All eight
+placeholder NPCs are gone.** Each CR character is a single skeletal-mesh actor
+(main mesh `SKM_<Family><NN>_1`) on the shared UE Manny skeleton
+(`SK_Mannequin`, 161 bones), with the pack's `ABP_Manny` animation class set —
+so they **idle-animate in game** (the pack includes Manny idle/walk/run clips).
+The `CHAR_` prefix also means re-running `import_characters.py` will not delete
+them (but it *would* re-place the placeholders if you run it with
+`DW_PLACE_NPCS=1` and no `npc_placements.json` — don't).
 
-| Character | Assets | Placed instances |
+| Family (folder) | Main mesh used | Placed instances (all `CHAR_CR_*`, anim class `ABP_Manny`) |
 | --- | --- | --- |
-| Knight (`knight2.blend` / `fbx\FBX\…`) | `Knight_2_body` + hauberk, pants, boots, gloves, belt, cloak, helmet, strap, bag on `Knight_2_body_Skeleton` | `CHAR_KnightA_*` at (-800, 550), yaw -35 (guild guard); `CHAR_KnightSmith_*` at (3120, -3120), yaw 135 (blacksmith — replaces the old GunDealer NPC) |
-| Knight variant | `Knight2_skin_1` + same clothing parts | `CHAR_KnightB_*` at (3500, -2750), yaw -165 (blacksmith guard) |
-| Base villager (`base_mesh.fbx`) | combined `base_mesh` on `base_mesh_Skeleton` (24 parts merged by the importer) | `CHAR_BaseMesh_MoneylenderA/B` at (±680, 0); `CHAR_BaseMesh_MarketNE/SE/SW/NW` at (±3660, ±3660); `CHAR_BaseMesh_Apothecary` at (-4120, -4120) — these replace the old LoanShark/MarketDealer/Clinic NPCs; plus extras `CHAR_BaseMesh_Tavern` at (-450, -1050), yaw 50 and `CHAR_BaseMesh_OldTown` at (1150, -250), yaw 168 |
+| Grian (`Modular_012_Grian01–03`) | `SKM_Grian01_1`, `Grian02_1`, `Grian03_1` | Guild guard (-800, 550, yaw -35); forge guard (3500, -2750, yaw -165); blacksmith (3120, -3120, yaw 135) |
+| Bergs (`Modular_001_Bergs01–06`) | `SKM_Bergs01_1` … `Bergs06_1` | Tavern (-450, -1050, yaw 50); Old Town (1150, -250, yaw 168); market dealers at (±3660, ±3660) facing centre |
+| Suit (`Modular_005_Suit01–03`) | `SKM_Suit01_1`, `Suit02_1`, `Suit03_1` | Moneylenders at (±680, 0); apothecary at (-4120, -4120, yaw 45) |
 
-- Unreal assets: `/Game/Imported/Characters/Knight/…`, `/Game/Imported/Characters/BaseMesh/…`
-- Source files: `Content\Imported\MedievalPack\base_mesh.fbx`,
-  `knight2.blend`, and `fbx\FBX\Skin|Weapon\…` (modular knight parts).
-- Imported with `SkeletalMeshTools.import_file` (materials/textures on, no
-  animations/physics); clothing parts reuse the knight skeleton.
-- The knight's `SM_bulava` (mace) and `SM_shield` were imported as static meshes
-  but **not placed** — their origins are at the grip centre, so they need hand
-  offsets (or sockets) to sit correctly. Add them in the editor by hand, or ask
-  for socket placement.
-- **Animation: neither pack contains any animation clips** (the folders hold
-  meshes only), so both characters stand in their reference (T-pose-like) pose.
-  The skeletons are animatable, but clips must come from somewhere:
-  (1) animations retargeted onto these skeletons (e.g. via an IK Retargeter from
-  UE Manny — bone names differ, so a direct AnimBlueprint swap will not work),
-  (2) animation packs made for these exact rigs, or
-  (3) simple idle loops authored in Blender and exported as FBX
-  (`SkeletalMeshTools.import_file` with `import_animations: true` + the skeleton),
-  then set as the component's anim class / single-node animation.
-  Facing assumes the usual FBX→UE front of **+X**; if a
-  character faces sideways/backwards in game, rotate its `CHAR_*` actors by
-  ±90°/180° in the editor (select all parts of that character together).
-- To move one: select all its `CHAR_<Name>_*` actors in the Outliner, move them
-  together, `Ctrl+S`. To add more instances, duplicate the part actors (or the
-  whole set) in the editor — every part must move together.
+Each family folder also holds modular parts (chest/head/hair/beard/hands/legs/feet
+variants on the same skeleton) if you want to overlay or swap looks later; the
+placed instances currently use the main `_1` mesh only. Ten more variants per
+family (04–10) are available for extra crowd characters.
+
+- Unreal assets: `/Game/CR/LQ/CharacterModular/Modular_…/Mesh/SKM_…_1` (main
+  meshes), skeleton `/Game/CR/Demo/Meshes/SK_Mannequin`, animations in
+  `/Game/CR/Demo/Animations/` (`ABP_Manny`, `MM_Idle`, walk/run, Quinn set).
+- The earlier FBX-imported knight/baseMesh assets (`/Game/Imported/Characters/…`)
+  are no longer placed; they remain in the project if needed.
+- **Animation: included and working.** Every CR mesh shares the Manny skeleton,
+  so the pack's `ABP_Manny` AnimBlueprint drives them all — it was set as the
+  `animClass` on each placed actor's skeletal mesh component (idle in place;
+  walk/run clips are in the pack if you later add movement).
+- Facing assumes the usual UE front of **+X**; if a character faces
+  sideways/backwards in game, rotate its `CHAR_CR_*` actor by ±90°/180°.
+- To move one: select its `CHAR_CR_*` actor in the Outliner, move/rotate,
+  `Ctrl+S`. To add more crowd characters, duplicate a `CHAR_CR_*` actor and
+  swap variants 04–10 (or overlay modular parts: chest/leg/foot/hand/hair/beard).
 
 ---
 
@@ -629,7 +630,7 @@ placeholders if you run it with `DW_PLACE_NPCS=1` and no `npc_placements.json`).
 | Mouse capture / smoothing | `Config\DefaultEngine.ini` | lines 19–23 |
 | Where NPCs stand | `Scripts\npc_placements.json` | one object per NPC |
 | Swap in a bought character | `Scripts\npc_placements.json` | `blueprint` (animated) or `mesh`, plus `scale`/`yaw` |
-| Move knight / baseMesh characters | editor Outliner (`CHAR_*`) | select all parts of the character, move together, `Ctrl+S` |
+| Move CR characters | editor Outliner (`CHAR_CR_*`) | select the actor, move/rotate it, `Ctrl+S` |
 | Find a pack's asset paths | `Scripts\list_character_assets.py` | run it, read `Scripts\character_assets.txt` |
 | Character/NPC shape | `Scripts\blender_build_characters.py` | one `build_*` function each |
 

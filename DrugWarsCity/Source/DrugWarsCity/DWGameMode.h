@@ -40,8 +40,10 @@ public:
 
 	UPROPERTY(VisibleAnywhere) bool bRunOver = false;
 	UPROPERTY(VisibleAnywhere) FString RunOverReason;
-	UPROPERTY(VisibleAnywhere) FString CurrentDistrict = TEXT("The Bronx");
+	UPROPERTY(VisibleAnywhere) FString CurrentDistrict = TEXT("Old Town");
 	UPROPERTY(VisibleAnywhere) int32 CurrentDistrictIndex = 0;
+	// Last on-land pawn position; falling into the water puts you back here.
+	UPROPERTY() FVector LastSafeGroundLocation = FVector(0.f, -1000.f, 150.f);
 
 	// ------------------------------------------------------------------ static data
 	UPROPERTY() TArray<FGoodDef> Goods;

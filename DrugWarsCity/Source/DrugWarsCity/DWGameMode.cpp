@@ -71,6 +71,38 @@ namespace
 		return Actor;
 	}
 
+	UStaticMesh* GetCylinderMesh()
+	{
+		static UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+		return Mesh;
+	}
+
+	// Coloured cylinder (islands, bridge pillars). Size is full dimensions in cm.
+	AStaticMeshActor* SpawnCylinder(UWorld* World, const FVector& Location, const FVector& Size,
+		const FLinearColor& Color, const FRotator& Rotation = FRotator::ZeroRotator)
+	{
+		AStaticMeshActor* Actor = World->SpawnActor<AStaticMeshActor>(Location, Rotation);
+		if (!Actor)
+		{
+			return nullptr;
+		}
+		UStaticMeshComponent* Mesh = Actor->GetStaticMeshComponent();
+		Mesh->SetMobility(EComponentMobility::Movable);
+		Mesh->SetStaticMesh(GetCylinderMesh());
+		Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		Actor->SetActorScale3D(Size / 100.f);
+
+		if (UMaterialInterface* Base = GetBaseMaterial())
+		{
+			if (UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Base, Actor))
+			{
+				MID->SetVectorParameterValue(TEXT("Color"), Color);
+				Mesh->SetMaterial(0, MID);
+			}
+		}
+		return Actor;
+	}
+
 	// MedievalPack house bodies (/Game/Imported/MedievalPack/Buildings). Loaded once;
 	// empty if the assets are missing, in which case BuildCity falls back to boxes.
 	const TArray<UStaticMesh*>& GetMedievalHouseMeshes()
@@ -287,6 +319,19 @@ void ADWGameMode::Tick(float DeltaSeconds)
 	}
 
 	const FVector P = Pawn->GetActorLocation();
+
+	// Open world: falling off an island into the water puts you back on the last shore.
+	if (P.Z < -40.f)
+	{
+		Pawn->SetActorLocation(LastSafeGroundLocation);
+		PC->ShowToast(TEXT("You slip into the shallows and wade back to shore."), 3.f);
+		return;
+	}
+	if (P.Z > 0.f)
+	{
+		LastSafeGroundLocation = P;
+	}
+
 	int32 Idx = 0;
 	if (P.Size2D() > 1500.f)
 	{
@@ -1104,10 +1149,47 @@ void ADWGameMode::BuildCity()
 		return;
 	}
 
-	// Ground (packed dirt) and dirt roads — kept light so the town does not read as night.
-	SpawnBox(World, FVector(0.f, 0.f, -50.f), FVector(15000.f, 15000.f, 100.f), FLinearColor(0.17f, 0.21f, 0.11f));
-	SpawnBox(World, FVector(0.f, 0.f, 4.f), FVector(16000.f, 820.f, 8.f), FLinearColor(0.30f, 0.26f, 0.21f), FRotator(0.f, 45.f, 0.f));
-	SpawnBox(World, FVector(0.f, 0.f, 4.f), FVector(16000.f, 820.f, 8.f), FLinearColor(0.30f, 0.26f, 0.21f), FRotator(0.f, -45.f, 0.f));
+	// Open world: five islands (Old Town hub + the four districts) in open water,
+	// joined by bridges along the diagonals. No boundary walls — falling in the
+	// water teleports you back to the last shore (see Tick).
+	SpawnBox(World, FVector(0.f, 0.f, -200.f), FVector(60000.f, 60000.f, 100.f), FLinearColor(0.05f, 0.23f, 0.42f));
+
+	const FLinearColor IslandDirt(0.32f, 0.26f, 0.18f);
+	const FLinearColor IslandGrass(0.17f, 0.21f, 0.11f);
+	const FLinearColor RoadColor(0.34f, 0.30f, 0.23f);
+	const FLinearColor BridgeWood(0.35f, 0.26f, 0.16f);
+	const FLinearColor BridgeDark(0.25f, 0.18f, 0.11f);
+
+	// Hub island (round, covers the guild/tavern/hotspots).
+	SpawnCylinder(World, FVector(0.f, 0.f, -124.f), FVector(4800.f, 4800.f, 240.f), IslandDirt);
+	SpawnCylinder(World, FVector(0.f, 0.f, -15.f), FVector(4650.f, 4650.f, 30.f), IslandGrass);
+
+	for (int32 D = 1; D < 5; ++D)
+	{
+		const FVector Center = DistrictCenters[D];
+		const FVector Out = Center.GetSafeNormal2D();              // hub -> district
+		const FVector Perp(-Out.Y, Out.X, 0.f);
+		const FRotator YawRot = Out.Rotation();
+
+		// District island: ellipse, long axis across the approach so the town fits.
+		SpawnCylinder(World, Center + FVector(0.f, 0.f, -124.f), FVector(3800.f, 6000.f, 240.f), IslandDirt, YawRot);
+		SpawnCylinder(World, Center + FVector(0.f, 0.f, -15.f), FVector(3650.f, 5850.f, 30.f), IslandGrass, YawRot);
+
+		// Dirt road: hub spoke, district approach, then the bridge between shores.
+		SpawnBox(World, Out * 1200.f + FVector(0.f, 0.f, 4.f), FVector(2400.f, 700.f, 8.f), RoadColor, YawRot);
+		SpawnBox(World, Center - Out * 950.f + FVector(0.f, 0.f, 4.f), FVector(1900.f, 700.f, 8.f), RoadColor, YawRot);
+
+		const FVector BridgeMid = Out * 2654.f;
+		SpawnBox(World, BridgeMid + FVector(0.f, 0.f, -8.f), FVector(1500.f, 720.f, 36.f), BridgeWood, YawRot);
+		for (const float Side : { -330.f, 330.f })
+		{
+			SpawnBox(World, BridgeMid + Perp * Side + FVector(0.f, 0.f, 37.f), FVector(1500.f, 60.f, 90.f), BridgeDark, YawRot);
+		}
+		for (const float Along : { -500.f, 0.f, 500.f })
+		{
+			SpawnCylinder(World, BridgeMid + Out * Along + FVector(0.f, 0.f, -140.f), FVector(130.f, 130.f, 300.f), BridgeDark);
+		}
+	}
 
 	// Plazas under each district + the Old Town hub.
 	for (int32 D = 0; D < 5; ++D)
@@ -1133,6 +1215,29 @@ void ADWGameMode::BuildCity()
 	// Falls back to plain boxes only if the pack assets are missing.
 	const TArray<UStaticMesh*>& TownHouses = GetMedievalHouseMeshes();
 	const TArray<UStaticMesh*>& ForestTrees = GetForestTreeMeshes();
+
+	// Runtime houses/trees only spawn on land (hub disc + district ellipses,
+	// shrunk a little so footprints stay ashore). Water stays empty.
+	auto IsOnIsland = [](float X, float Y) -> bool
+	{
+		if ((X * X) / (2200.f * 2200.f) + (Y * Y) / (2200.f * 2200.f) <= 1.f)
+		{
+			return true;
+		}
+		for (int32 D = 1; D < 5; ++D)
+		{
+			const FVector Center = DistrictCenters[D];
+			const FVector Out = Center.GetSafeNormal2D();
+			const FVector Rel = FVector(X, Y, 0.f) - Center;
+			const float O = FVector::DotProduct(Rel, Out);
+			const float P = FVector::DotProduct(Rel, FVector(-Out.Y, Out.X, 0.f));
+			if ((O * O) / (1500.f * 1500.f) + (P * P) / (2600.f * 2600.f) <= 1.f)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
 	for (float X = -6600.f; X <= 6600.f; X += 1100.f)
 	{
 		for (float Y = -6600.f; Y <= 6600.f; Y += 1100.f)
@@ -1143,6 +1248,11 @@ void ADWGameMode::BuildCity()
 			}
 			// Keep the diagonal roads clear.
 			if (FMath::Abs(Y - X) < 1000.f || FMath::Abs(Y + X) < 1000.f)
+			{
+				continue;
+			}
+			// Land only: no houses or trees in the water between islands.
+			if (!IsOnIsland(X, Y))
 			{
 				continue;
 			}
@@ -1168,10 +1278,10 @@ void ADWGameMode::BuildCity()
 				FVector(-4607.f, -4607.f, 0.f),  // apothecary
 				FVector(3607.f, -3607.f, 0.f),   // blacksmith
 				// Little-town cottage clusters around each bazaar (saved MED_House_* actors).
-				FVector(4496.f, 2021.f, 0.f), FVector(2021.f, 4496.f, 0.f), FVector(5521.f, 4249.f, 0.f),   // NE town
-				FVector(4496.f, -2021.f, 0.f), FVector(2021.f, -4496.f, 0.f), FVector(5521.f, -4249.f, 0.f), // SE town
-				FVector(-4496.f, -2021.f, 0.f), FVector(-2021.f, -4496.f, 0.f), FVector(-5521.f, -4249.f, 0.f), // SW town
-				FVector(-4496.f, 2021.f, 0.f), FVector(-2021.f, 4496.f, 0.f), FVector(-5521.f, 4249.f, 0.f)  // NW town
+				FVector(4496.f, 2021.f, 0.f), FVector(2021.f, 4496.f, 0.f), FVector(5097.f, 3824.f, 0.f),   // NE town
+				FVector(4496.f, -2021.f, 0.f), FVector(2021.f, -4496.f, 0.f), FVector(5097.f, -3824.f, 0.f), // SE town
+				FVector(-4496.f, -2021.f, 0.f), FVector(-2021.f, -4496.f, 0.f), FVector(-5097.f, -3824.f, 0.f), // SW town
+				FVector(-4496.f, 2021.f, 0.f), FVector(-2021.f, 4496.f, 0.f), FVector(-5097.f, 3824.f, 0.f)  // NW town
 			};
 			for (const FVector& Reserved : ReservedCenters)
 			{
@@ -1216,38 +1326,8 @@ void ADWGameMode::BuildCity()
 		}
 	}
 
-	// Forest ring just inside the boundary walls (skips the diagonal roads),
-	// so the block reads as clearings in woodland rather than a bare square.
-	if (!ForestTrees.IsEmpty())
-	{
-		for (float T = -6900.f; T <= 6900.f; T += 650.f)
-		{
-			const float J1 = Rng.FRandRange(-180.f, 180.f);
-			const float J2 = Rng.FRandRange(-180.f, 180.f);
-			const FVector EdgePoints[] = {
-				FVector(T + J1, 6900.f + J2, 0.f),
-				FVector(T + J1, -6900.f + J2, 0.f),
-				FVector(6900.f + J1, T + J2, 0.f),
-				FVector(-6900.f + J1, T + J2, 0.f)
-			};
-			for (const FVector& Pt : EdgePoints)
-			{
-				if (FMath::Abs(Pt.Y - Pt.X) < 900.f || FMath::Abs(Pt.Y + Pt.X) < 900.f)
-				{
-					continue;
-				}
-				UStaticMesh* TreeMesh = ForestTrees[RandomInt(0, ForestTrees.Num() - 1)];
-				SpawnForestTree(World, Pt, TreeMesh, Rng.FRandRange(0.f, 360.f), Rng.FRandRange(0.6f, 1.0f));
-			}
-		}
-	}
-
-	// Invisible-ish boundary walls to keep the player on the block.
-	const FLinearColor WallColor(0.28f, 0.22f, 0.16f);
-	SpawnBox(World, FVector(7500.f, 0.f, 700.f), FVector(300.f, 15000.f, 1400.f), WallColor);
-	SpawnBox(World, FVector(-7500.f, 0.f, 700.f), FVector(300.f, 15000.f, 1400.f), WallColor);
-	SpawnBox(World, FVector(0.f, 7500.f, 700.f), FVector(15000.f, 300.f, 1400.f), WallColor);
-	SpawnBox(World, FVector(0.f, -7500.f, 700.f), FVector(15000.f, 300.f, 1400.f), WallColor);
+	// Open world: no boundary walls. Island edges drop to the water, and
+	// falling in returns you to the last shore (see Tick).
 
 	// Hotspots.
 	auto AddSpot = [World](EDWSpot Type, int32 Market, const FVector& Location, const FString& Label,
