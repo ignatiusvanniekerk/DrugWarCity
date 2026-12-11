@@ -140,6 +140,58 @@ namespace
 		return Actor;
 	}
 
+	// AdvancedVillagePack trees (/Game/AdvancedVillagePack/Meshes/SM_Tree_Var01..05).
+	const TArray<UStaticMesh*>& GetForestTreeMeshes()
+	{
+		static TArray<UStaticMesh*> Meshes;
+		static bool bLoaded = false;
+		if (!bLoaded)
+		{
+			bLoaded = true;
+			const TCHAR* Paths[] = {
+				TEXT("/Game/AdvancedVillagePack/Meshes/SM_Tree_Var01.SM_Tree_Var01"),
+				TEXT("/Game/AdvancedVillagePack/Meshes/SM_Tree_Var02.SM_Tree_Var02"),
+				TEXT("/Game/AdvancedVillagePack/Meshes/SM_Tree_Var03.SM_Tree_Var03"),
+				TEXT("/Game/AdvancedVillagePack/Meshes/SM_Tree_Var04.SM_Tree_Var04"),
+				TEXT("/Game/AdvancedVillagePack/Meshes/SM_Tree_Var05.SM_Tree_Var05")
+			};
+			for (const TCHAR* Path : Paths)
+			{
+				if (UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, Path))
+				{
+					Meshes.Add(Mesh);
+				}
+			}
+		}
+		return Meshes;
+	}
+
+	// One decorative forest tree, grounded by its bounds. No collision (canopy/trunk
+	// are dressing; houses and landmarks keep the real colliders).
+	AStaticMeshActor* SpawnForestTree(UWorld* World, const FVector& Location, UStaticMesh* Mesh, float Yaw, float Scale)
+	{
+		if (!World || !Mesh)
+		{
+			return nullptr;
+		}
+		const FBoxSphereBounds Bounds = Mesh->GetBounds();
+		const float MinZ = Bounds.Origin.Z - Bounds.BoxExtent.Z;
+		AStaticMeshActor* Actor = World->SpawnActor<AStaticMeshActor>(
+			Location + FVector(0.f, 0.f, -MinZ * Scale), FRotator(0.f, Yaw, 0.f));
+		if (!Actor)
+		{
+			return nullptr;
+		}
+		if (UStaticMeshComponent* Comp = Actor->GetStaticMeshComponent())
+		{
+			Comp->SetMobility(EComponentMobility::Static);
+			Comp->SetStaticMesh(Mesh);
+			Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		}
+		Actor->SetActorScale3D(FVector(Scale));
+		return Actor;
+	}
+
 	void SpawnSign(UWorld* World, const FString& Text, const FVector& Location, const FLinearColor& Color,
 		const FRotator& Rotation, float WorldSize = 180.f)
 	{
@@ -1053,7 +1105,7 @@ void ADWGameMode::BuildCity()
 	}
 
 	// Ground (packed dirt) and dirt roads — kept light so the town does not read as night.
-	SpawnBox(World, FVector(0.f, 0.f, -50.f), FVector(15000.f, 15000.f, 100.f), FLinearColor(0.20f, 0.165f, 0.12f));
+	SpawnBox(World, FVector(0.f, 0.f, -50.f), FVector(15000.f, 15000.f, 100.f), FLinearColor(0.17f, 0.21f, 0.11f));
 	SpawnBox(World, FVector(0.f, 0.f, 4.f), FVector(16000.f, 820.f, 8.f), FLinearColor(0.30f, 0.26f, 0.21f), FRotator(0.f, 45.f, 0.f));
 	SpawnBox(World, FVector(0.f, 0.f, 4.f), FVector(16000.f, 820.f, 8.f), FLinearColor(0.30f, 0.26f, 0.21f), FRotator(0.f, -45.f, 0.f));
 
@@ -1080,6 +1132,7 @@ void ADWGameMode::BuildCity()
 	// Town houses: MedievalPack bodies on the building grid (square blocks are gone).
 	// Falls back to plain boxes only if the pack assets are missing.
 	const TArray<UStaticMesh*>& TownHouses = GetMedievalHouseMeshes();
+	const TArray<UStaticMesh*>& ForestTrees = GetForestTreeMeshes();
 	for (float X = -6600.f; X <= 6600.f; X += 1100.f)
 	{
 		for (float Y = -6600.f; Y <= 6600.f; Y += 1100.f)
@@ -1113,7 +1166,12 @@ void ADWGameMode::BuildCity()
 				FVector(-4107.f, -4107.f, 0.f),  // Outskirts bazaar
 				FVector(-4107.f, 4107.f, 0.f),   // Forge District bazaar
 				FVector(-4607.f, -4607.f, 0.f),  // apothecary
-				FVector(3607.f, -3607.f, 0.f)    // blacksmith
+				FVector(3607.f, -3607.f, 0.f),   // blacksmith
+				// Little-town cottage clusters around each bazaar (saved MED_House_* actors).
+				FVector(4496.f, 2021.f, 0.f), FVector(2021.f, 4496.f, 0.f), FVector(5521.f, 4249.f, 0.f),   // NE town
+				FVector(4496.f, -2021.f, 0.f), FVector(2021.f, -4496.f, 0.f), FVector(5521.f, -4249.f, 0.f), // SE town
+				FVector(-4496.f, -2021.f, 0.f), FVector(-2021.f, -4496.f, 0.f), FVector(-5521.f, -4249.f, 0.f), // SW town
+				FVector(-4496.f, 2021.f, 0.f), FVector(-2021.f, 4496.f, 0.f), FVector(-5521.f, 4249.f, 0.f)  // NW town
 			};
 			for (const FVector& Reserved : ReservedCenters)
 			{
@@ -1124,8 +1182,19 @@ void ADWGameMode::BuildCity()
 				}
 			}
 
-			if (bNearDistrict || RandomFloat() < 0.22f)
+			if (bNearDistrict)
 			{
+				continue;
+			}
+			if (RandomFloat() < 0.22f)
+			{
+				// Gap in the housing: plant a forest tree instead of a house.
+				if (!ForestTrees.IsEmpty() && RandomFloat() < 0.65f)
+				{
+					UStaticMesh* TreeMesh = ForestTrees[RandomInt(0, ForestTrees.Num() - 1)];
+					const FVector TreeLoc(X + Rng.FRandRange(-350.f, 350.f), Y + Rng.FRandRange(-350.f, 350.f), 0.f);
+					SpawnForestTree(World, TreeLoc, TreeMesh, Rng.FRandRange(0.f, 360.f), Rng.FRandRange(0.55f, 0.9f));
+				}
 				continue;
 			}
 
@@ -1143,6 +1212,32 @@ void ADWGameMode::BuildCity()
 				const float Shade = Rng.FRandRange(0.05f, 0.22f);
 				const FLinearColor Color = FLinearColor(Shade, Shade * Rng.FRandRange(0.95f, 1.1f), Shade * 1.15f);
 				SpawnBox(World, FVector(X, Y, Height * 0.5f), FVector(Width, Depth, Height), Color);
+			}
+		}
+	}
+
+	// Forest ring just inside the boundary walls (skips the diagonal roads),
+	// so the block reads as clearings in woodland rather than a bare square.
+	if (!ForestTrees.IsEmpty())
+	{
+		for (float T = -6900.f; T <= 6900.f; T += 650.f)
+		{
+			const float J1 = Rng.FRandRange(-180.f, 180.f);
+			const float J2 = Rng.FRandRange(-180.f, 180.f);
+			const FVector EdgePoints[] = {
+				FVector(T + J1, 6900.f + J2, 0.f),
+				FVector(T + J1, -6900.f + J2, 0.f),
+				FVector(6900.f + J1, T + J2, 0.f),
+				FVector(-6900.f + J1, T + J2, 0.f)
+			};
+			for (const FVector& Pt : EdgePoints)
+			{
+				if (FMath::Abs(Pt.Y - Pt.X) < 900.f || FMath::Abs(Pt.Y + Pt.X) < 900.f)
+				{
+					continue;
+				}
+				UStaticMesh* TreeMesh = ForestTrees[RandomInt(0, ForestTrees.Num() - 1)];
+				SpawnForestTree(World, Pt, TreeMesh, Rng.FRandRange(0.f, 360.f), Rng.FRandRange(0.6f, 1.0f));
 			}
 		}
 	}

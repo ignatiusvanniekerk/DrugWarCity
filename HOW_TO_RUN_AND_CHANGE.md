@@ -134,12 +134,15 @@ All in `ADWGameMode::BuildCity()` — one function, very readable:
 | District positions | `DistrictCenters[]` at the top of the file, line 28 |
 | Ground / roads (light dirt colours) | lines 1044–1046 |
 | Town houses (MedievalPack bodies) | grid loop in `BuildCity()`, helpers `GetMedievalHouseMeshes()` / `SpawnMedievalHouse()` near the top of the file |
+| Forest (AdvancedVillagePack trees) | `GetForestTreeMeshes()` / `SpawnForestTree()`; trees fill housing gaps and ring the boundary |
 | Invisible walls keeping you in | after the building loop |
 | Sun angle/intensity, fill light, fog density, skylight | lighting block near the end of `BuildCity()` |
 
 The old square cube blocks are gone: the grid now spawns MedievalPack house bodies
 (scaled to fit the 11 m grid, each with an invisible footprint collider), falling
-back to plain boxes only if the pack assets are missing. The authored landmarks
+back to plain boxes only if the pack assets are missing. Housing gaps are planted
+with AdvancedVillagePack trees, and a tree ring sits just inside the boundary walls,
+so the block reads as forest clearings; the ground is tinted mossy green. The authored landmarks
 (guild, bazaars, apothecary, blacksmith…) are saved actors in the map — see **section 5**.
 
 Example — wider spacing and bigger houses: change the loop steps `1100.f` → `1400.f`,
@@ -291,11 +294,15 @@ random blocks away from those footprints (`ReservedCenters[]` in `BuildCity()`).
 | Apothecary (clinic) | `SM_BLD_body_v02_01` / `BLD_CL_Apothecary` | -4607, -4607 | 135 | 8.5 m |
 | Blacksmith (gun dealer) | `SM_BLD_body_add_v03_01` / `BLD_GD_Blacksmith` | 3607, -3607 | -135 | 10.8 m |
 
-Plus 30 `MED_*` dressing actors: one market stall + shelf + barrel in front of each
+Plus 74 `MED_*` actors: one market stall + shelf + barrel in front of each
 bazaar (`MED_Stall_*` at ±4000, ±4000), trees behind the bazaars and beside the
 guild/tavern/apothecary/blacksmith, a watchtower and brazier at the forge district,
 a well and cart near Old Town, a signpost, a tavern lantern and a treasure chest at
-the hideout. The old placeholder NPCs have been replaced by the imported knight /
+the hideout — and a **little town around each bazaar**: three AdvancedVillagePack
+cottages (`SM_House_Var01/02`, `MED_House_<district>A/B/C`) spaced around the
+district centre (their positions are in `ReservedCenters[]`, so runtime houses and
+forest trees stay clear), four AdvancedVillagePack trees, a street light, barrel,
+crate and fence per town. The old placeholder NPCs have been replaced by the imported knight /
 baseMesh characters — see section 6f.
 
 Each `BLD_*` building has an invisible `BLDCOL_*` cube with **BlockAll** collision,
