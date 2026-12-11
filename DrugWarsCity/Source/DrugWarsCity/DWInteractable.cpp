@@ -107,6 +107,8 @@ FText ADWInteractable::GetPromptText() const
 		return FText::FromString(TEXT("See what the blacksmith has"));
 	case EDWSpot::Apartment:
 		return FText::FromString(TEXT("Return to your lodgings"));
+	case EDWSpot::Talk:
+		return FText::FromString(FString::Printf(TEXT("Talk to %s"), *LabelText.ToString()));
 	}
 	return FText::FromString(TEXT("Interact"));
 }

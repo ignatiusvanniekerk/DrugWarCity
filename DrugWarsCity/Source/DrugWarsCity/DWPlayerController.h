@@ -6,6 +6,7 @@
 #include "DWPlayerController.generated.h"
 
 class ADWGameMode;
+class ADWNpc;
 class SDWGameUI;
 
 /** Owns the Slate UI, input mode, focused hotspot and the active event. */
@@ -27,6 +28,13 @@ public:
 	void SetScreen(EDWScreen NewScreen);
 	void CloseScreen();
 	void OpenSpot(EDWSpot Spot, int32 MarketIdx);
+	void OpenTalk(ADWNpc* Npc);
+	ADWNpc* GetTalkTarget() const { return TalkTarget.Get(); }
+	int32 GetTalkLineIndex() const { return TalkLineIndex; }
+	FText GetTalkNameText() const;
+	FText GetTalkLineText() const;
+	bool HasMoreTalkLines() const;
+	void AdvanceTalkLine();
 	void RestartRun();
 
 	int32 GetTradeMarketIdx() const { return TradeMarketIdx; }
@@ -58,6 +66,8 @@ protected:
 	void CreateUI();
 
 	UPROPERTY() int32 TradeMarketIdx = 0;
+	UPROPERTY() TObjectPtr<ADWNpc> TalkTarget;
+	UPROPERTY() int32 TalkLineIndex = 0;
 
 	TSharedPtr<SDWGameUI> GameUI;
 

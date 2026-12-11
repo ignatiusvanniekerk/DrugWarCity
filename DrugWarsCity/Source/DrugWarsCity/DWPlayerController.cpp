@@ -2,6 +2,7 @@
 #include "DWGameMode.h"
 #include "DWInteractable.h"
 #include "DWCharacter.h"
+#include "DWNpc.h"
 #include "UI/SDWGameUI.h"
 #include "Engine/World.h"
 #include "Engine/GameViewportClient.h"
@@ -129,6 +130,52 @@ void ADWPlayerController::OpenSpot(EDWSpot Spot, int32 MarketIdx)
 	}
 }
 
+void ADWPlayerController::OpenTalk(ADWNpc* Npc)
+{
+	if (Screen != EDWScreen::None || !Npc)
+	{
+		return;
+	}
+	TalkTarget = Npc;
+	TalkLineIndex = 0;
+	SetScreen(EDWScreen::Talk);
+}
+
+FText ADWPlayerController::GetTalkNameText() const
+{
+	if (TalkTarget != nullptr)
+	{
+		return FText::FromString(TalkTarget->DisplayName + TEXT(" — ") + TalkTarget->RoleLabel);
+	}
+	return FText::GetEmpty();
+}
+
+FText ADWPlayerController::GetTalkLineText() const
+{
+	if (TalkTarget != nullptr && TalkTarget->StoryLines.IsValidIndex(TalkLineIndex))
+	{
+		return FText::FromString(TalkTarget->StoryLines[TalkLineIndex]);
+	}
+	return FText::FromString(TEXT("…"));
+}
+
+bool ADWPlayerController::HasMoreTalkLines() const
+{
+	return TalkTarget != nullptr && TalkLineIndex + 1 < TalkTarget->StoryLines.Num();
+}
+
+void ADWPlayerController::AdvanceTalkLine()
+{
+	if (HasMoreTalkLines())
+	{
+		++TalkLineIndex;
+	}
+	else
+	{
+		CloseScreen();
+	}
+}
+
 void ADWPlayerController::TryInteract()
 {
 	if (Screen != EDWScreen::None)
@@ -144,7 +191,14 @@ void ADWPlayerController::TryInteract()
 
 	if (ADWInteractable* Spot = Char->GetFocusedSpot())
 	{
-		OpenSpot(Spot->SpotType, Spot->MarketIndex);
+		if (Spot->SpotType == EDWSpot::Talk && Spot->TalkNpc != nullptr)
+		{
+			OpenTalk(Spot->TalkNpc.Get());
+		}
+		else
+		{
+			OpenSpot(Spot->SpotType, Spot->MarketIndex);
+		}
 	}
 }
 

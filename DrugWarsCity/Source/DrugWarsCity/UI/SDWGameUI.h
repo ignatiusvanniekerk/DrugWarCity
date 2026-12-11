@@ -38,6 +38,7 @@ private:
 	TSharedRef<SWidget> BuildClinic();
 	TSharedRef<SWidget> BuildDealer();
 	TSharedRef<SWidget> BuildApartment();
+	TSharedRef<SWidget> BuildTalk();
 	TSharedRef<SWidget> BuildEvent();
 	TSharedRef<SWidget> BuildSummary();
 	TSharedRef<SWidget> BuildHelp();

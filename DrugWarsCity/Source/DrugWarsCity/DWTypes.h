@@ -29,7 +29,8 @@ enum class EDWSpot : uint8
 	Stash,
 	Clinic,
 	Dealer,
-	Apartment
+	Apartment,
+	Talk
 };
 
 /** Which full-screen panel is currently open. */
@@ -46,7 +47,8 @@ enum class EDWScreen : uint8
 	Apartment,
 	Event,
 	Summary,
-	Help
+	Help,
+	Talk
 };
 
 USTRUCT()

@@ -1,0 +1,52 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "DWNpc.generated.h"
+
+class USkeletalMeshComponent;
+class UAnimationAsset;
+
+/**
+ * A wandering town NPC (CR-pack Manny-skeleton characters).
+ * Idles (MM_Idle), strolls around its home point (MM_Walk_InPlace), and can be
+ * talked to: it spawns an attached Talk interactable, and the dialogue panel
+ * reads DisplayName / RoleLabel / StoryLines via the player controller.
+ */
+UCLASS()
+class DRUGWARSCITY_API ADWNpc : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ADWNpc();
+
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+
+	// Dialogue data (set by BuildCity before FinishSpawning).
+	UPROPERTY(EditAnywhere) FString DisplayName;
+	UPROPERTY(EditAnywhere) FString RoleLabel;
+	UPROPERTY() TArray<FString> StoryLines;
+
+	// Skeletal mesh asset path (CR pack, Manny skeleton).
+	UPROPERTY(EditAnywhere) FString MeshPath;
+
+	UPROPERTY(EditAnywhere) float WanderRadius = 700.f;
+	UPROPERTY(EditAnywhere) float WalkSpeed = 110.f;
+
+protected:
+	void PickNewTarget();
+	void SetWalkingAnim(bool bWalking);
+	void FaceTowards(const FVector& TargetLocation, float DeltaSeconds);
+
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USkeletalMeshComponent> Body;
+
+	UPROPERTY() TObjectPtr<UAnimationAsset> IdleAnim;
+	UPROPERTY() TObjectPtr<UAnimationAsset> WalkAnim;
+
+	FVector HomeLocation = FVector::ZeroVector;
+	FVector WanderTarget = FVector::ZeroVector;
+	float IdleTimer = 0.f;
+	bool bWalking = false;
+};

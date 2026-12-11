@@ -137,7 +137,7 @@ All in `ADWGameMode::BuildCity()` — one function, very readable:
 | District positions | `DistrictCenters[]` at the top of the file, line 28 |
 | Water, islands, bridges, roads | start of `BuildCity()` (cylinder islands + bridge decks/rails/pillars) |
 | Town houses (MedievalPack bodies) | grid loop in `BuildCity()`, helpers `GetMedievalHouseMeshes()` / `SpawnMedievalHouse()` near the top of the file; land-only via `IsOnIsland()` |
-| Forest (AdvancedVillagePack trees) | `GetForestTreeMeshes()` / `SpawnForestTree()`; trees fill housing gaps on land |
+| Forest + small props (AdvancedVillagePack) | `GetForestTreeMeshes()` / `GetSmallPropMeshes()` / `SpawnForestTree()`; trees fill housing gaps + outer island belts, props clutter beside houses |
 | Falling in water | `Tick()` in `DWGameMode.cpp` (`LastSafeGroundLocation` in the header) |
 | Sun angle/intensity, fill light, fog density, skylight | lighting block near the end of `BuildCity()` |
 
@@ -306,8 +306,10 @@ a well and cart near Old Town, a signpost, a tavern lantern and a treasure chest
 the hideout — and a **little town around each bazaar**: three AdvancedVillagePack
 cottages (`SM_House_Var01/02`, `MED_House_<district>A/B/C`) spaced around the
 district centre (their positions are in `ReservedCenters[]`, so runtime houses and
-forest trees stay clear), four AdvancedVillagePack trees, a street light, barrel,
-crate and fence per town. The old placeholder NPCs have been replaced by the imported knight /
+forest trees stay clear), AdvancedVillagePack trees between them, a street light,
+barrel, crate and fence per town, plus small props (sacks, pots, hay, stones,
+flowers, mushrooms) scattered around the cottages. The four places sit on their
+own islands, spaced out with bridges between (district centres ±4600 cm). The old placeholder NPCs have been replaced by the imported knight /
 CR characters — see section 6f.
 
 Each `BLD_*` building has an invisible `BLDCOL_*` cube with **BlockAll** collision,
@@ -574,15 +576,17 @@ Anim Blueprint (or replace it with the arms from your bought pack).
 
 The FBX knight/baseMesh characters have been replaced by the native Unreal
 **CR pack** characters (`Content\CR`, added through Unreal). **All eight
-placeholder NPCs are gone.** Each CR character is a single skeletal-mesh actor
-(main mesh `SKM_<Family><NN>_1`) on the shared UE Manny skeleton
-(`SK_Mannequin`, 161 bones), with the pack's `ABP_Manny` animation class set —
-so they **idle-animate in game** (the pack includes Manny idle/walk/run clips).
+placeholder NPCs are gone.** Each CR character is now an `ADWNpc` actor
+**spawned by code** in `BuildCity()` (the static placed copies were removed
+from the map, so there are no duplicates): main mesh `SKM_<Family><NN>_1` on
+the shared UE Manny skeleton (`SK_Mannequin`, 161 bones), wandering around its
+home spot with idle/walk animation, and talkable with **E** — each has a name,
+a role and a short story (see the `AddNpc` table in `DWGameMode.cpp`).
 The `CHAR_` prefix also means re-running `import_characters.py` will not delete
 them (but it *would* re-place the placeholders if you run it with
 `DW_PLACE_NPCS=1` and no `npc_placements.json` — don't).
 
-| Family (folder) | Main mesh used | Placed instances (all `CHAR_CR_*`, anim class `ABP_Manny`) |
+| Family (folder) | Main mesh used | NPCs spawned by code (all `CHAR_CR_*` labels) |
 | --- | --- | --- |
 | Grian (`Modular_012_Grian01–03`) | `SKM_Grian01_1`, `Grian02_1`, `Grian03_1` | Guild guard (-800, 550, yaw -35); forge guard (3500, -2750, yaw -165); blacksmith (3120, -3120, yaw 135) |
 | Bergs (`Modular_001_Bergs01–06`) | `SKM_Bergs01_1` … `Bergs06_1` | Tavern (-450, -1050, yaw 50); Old Town (1150, -250, yaw 168); market dealers at (±3660, ±3660) facing centre |
@@ -598,15 +602,18 @@ family (04–10) are available for extra crowd characters.
   `/Game/CR/Demo/Animations/` (`ABP_Manny`, `MM_Idle`, walk/run, Quinn set).
 - The earlier FBX-imported knight/baseMesh assets (`/Game/Imported/Characters/…`)
   are no longer placed; they remain in the project if needed.
-- **Animation: included and working.** Every CR mesh shares the Manny skeleton,
-  so the pack's `ABP_Manny` AnimBlueprint drives them all — it was set as the
-  `animClass` on each placed actor's skeletal mesh component (idle in place;
-  walk/run clips are in the pack if you later add movement).
+- **Movement + animation: included.** `ADWNpc` (`Source\DrugWarsCity\DWNpc.cpp`)
+  strolls to random points within `WanderRadius` of home (single-node
+  `MM_Walk_InPlace`), pauses (`MM_Idle`), turns smoothly, and freezes/faces you
+  while you talk to them. Adjust the per-NPC home/radius/lines in the `AddNpc`
+  table in `BuildCity()`; walk speed is `WalkSpeed` on the actor class.
 - Facing assumes the usual UE front of **+X**; if a character faces
   sideways/backwards in game, rotate its `CHAR_CR_*` actor by ±90°/180°.
-- To move one: select its `CHAR_CR_*` actor in the Outliner, move/rotate,
-  `Ctrl+S`. To add more crowd characters, duplicate a `CHAR_CR_*` actor and
-  swap variants 04–10 (or overlay modular parts: chest/leg/foot/hand/hair/beard).
+- To move/rename one: edit its row in the `AddNpc` table in `BuildCity()`
+  (`DWGameMode.cpp`) — label, name, role, mesh, home location/yaw, wander
+  radius, story lines — then `build.ps1`. To add more crowd characters, add
+  another `AddNpc` row (variants 04–10, or overlay modular parts:
+  chest/leg/foot/hand/hair/beard on the same skeleton).
 
 ---
 

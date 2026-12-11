@@ -67,6 +67,7 @@ void SDWGameUI::Construct(const FArguments& InArgs)
 		+ SOverlay::Slot()[ BuildClinic() ]
 		+ SOverlay::Slot()[ BuildDealer() ]
 		+ SOverlay::Slot()[ BuildApartment() ]
+		+ SOverlay::Slot()[ BuildTalk() ]
 		+ SOverlay::Slot()[ BuildEvent() ]
 		+ SOverlay::Slot()[ BuildSummary() ]
 		+ SOverlay::Slot()[ BuildHelp() ]
@@ -1044,6 +1045,67 @@ TSharedRef<SWidget> SDWGameUI::BuildApartment()
 	];
 
 	return WrapModal(Box, EDWScreen::Apartment);
+}
+
+// ------------------------------------------------------------------------------------------ talk
+
+TSharedRef<SWidget> SDWGameUI::BuildTalk()
+{
+	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+
+	Box->AddSlot().AutoHeight()
+	[
+		SNew(STextBlock)
+		.Text_Lambda([this]()
+		{
+			return PC.IsValid() ? PC->GetTalkNameText() : FText::GetEmpty();
+		})
+		.Font(DWFont(28, true))
+		.ColorAndOpacity(FSlateColor(FLinearColor(0.95f, 0.85f, 0.55f)))
+	];
+
+	Box->AddSlot().AutoHeight().Padding(FMargin(0.f, 12.f, 0.f, 18.f))
+	[
+		SNew(STextBlock)
+		.Text_Lambda([this]()
+		{
+			return PC.IsValid() ? PC->GetTalkLineText() : FText::GetEmpty();
+		})
+		.Font(DWFont(17))
+		.ColorAndOpacity(FSlateColor(FLinearColor(0.85f, 0.85f, 0.8f)))
+		.AutoWrapText(true)
+	];
+
+	Box->AddSlot().AutoHeight()
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin(0.f, 0.f, 8.f, 0.f))
+		[
+			SNew(SButton)
+			.ButtonColorAndOpacity(FSlateColor(FLinearColor(0.16f, 0.2f, 0.28f)))
+			.ContentPadding(FMargin(14.f, 9.f))
+			.OnClicked_Lambda([this]()
+			{
+				if (PC.IsValid())
+				{
+					PC->AdvanceTalkLine();
+				}
+				return FReply::Handled();
+			})
+			[
+				SNew(STextBlock)
+				.Text_Lambda([this]()
+				{
+					return FText::FromString((PC.IsValid() && PC->HasMoreTalkLines()) ? TEXT("CONTINUE") : TEXT("FAREWELL"));
+				})
+				.Font(DWFont(13, true))
+				.ColorAndOpacity(FSlateColor(FLinearColor(0.93f, 0.94f, 0.88f)))
+			]
+		]
+		+ SHorizontalBox::Slot().AutoWidth()[ CloseButton() ]
+	];
+
+	return WrapModal(Box, EDWScreen::Talk);
 }
 
 // ------------------------------------------------------------------------------------------ events

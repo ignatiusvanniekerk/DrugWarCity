@@ -5,6 +5,7 @@
 #include "DWTypes.h"
 #include "DWInteractable.generated.h"
 
+class ADWNpc;
 class USphereComponent;
 class UStaticMeshComponent;
 class UTextRenderComponent;
@@ -29,6 +30,8 @@ public:
 	UPROPERTY(EditAnywhere) int32 MarketIndex = 0;
 	UPROPERTY(EditAnywhere) FText LabelText;
 	UPROPERTY(EditAnywhere) FLinearColor AccentColor = FLinearColor(0.2f, 0.9f, 0.4f);
+	// Talk spots only: the NPC this spot belongs to.
+	UPROPERTY() TObjectPtr<ADWNpc> TalkNpc;
 
 	FText GetPromptText() const;
 	FText GetDistricLabel() const;
