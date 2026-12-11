@@ -31,6 +31,9 @@ Plugins/*/Saved/
 Thumbs.db
 desktop.ini
 
+# generated list of character assets (machine-specific paths)
+DrugWarsCity/Scripts/character_assets.txt
+
 # ---- Keep ----
 !Content/
 !Config/

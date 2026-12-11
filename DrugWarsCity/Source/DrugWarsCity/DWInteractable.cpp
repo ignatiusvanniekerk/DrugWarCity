@@ -96,17 +96,17 @@ FText ADWInteractable::GetPromptText() const
 	case EDWSpot::Market:
 		return FText::FromString(FString::Printf(TEXT("Trade at %s"), *LabelText.ToString()));
 	case EDWSpot::Bank:
-		return FText::FromString(TEXT("Use the bank"));
+		return FText::FromString(TEXT("Enter the Merchants' Guild"));
 	case EDWSpot::LoanShark:
-		return FText::FromString(TEXT("Talk to the loan shark"));
+		return FText::FromString(TEXT("Talk to the moneylender"));
 	case EDWSpot::Stash:
-		return FText::FromString(TEXT("Open your stash"));
+		return FText::FromString(TEXT("Open your hidden cache"));
 	case EDWSpot::Clinic:
-		return FText::FromString(TEXT("Visit the back-alley clinic"));
+		return FText::FromString(TEXT("Visit the apothecary"));
 	case EDWSpot::Dealer:
-		return FText::FromString(TEXT("See what the dealer has"));
+		return FText::FromString(TEXT("See what the blacksmith has"));
 	case EDWSpot::Apartment:
-		return FText::FromString(TEXT("Go back to your apartment"));
+		return FText::FromString(TEXT("Return to your lodgings"));
 	}
 	return FText::FromString(TEXT("Interact"));
 }

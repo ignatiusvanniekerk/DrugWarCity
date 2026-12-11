@@ -1,0 +1,58 @@
+[
+  {
+    "mesh": "/Game/Characters/SK_LoanShark/SkeletalMeshes/SK_LoanShark",
+    "x": -680.0,
+    "y": 0.0,
+    "z": 0.0,
+    "yaw": 90.0
+  },
+  {
+    "mesh": "/Game/Characters/SK_LoanShark/SkeletalMeshes/SK_LoanShark",
+    "x": 680.0,
+    "y": 0.0,
+    "z": 0.0,
+    "yaw": -90.0
+  },
+  {
+    "mesh": "/Game/Characters/SK_MarketDealer/SkeletalMeshes/SK_MarketDealer",
+    "x": 3660.0,
+    "y": 3660.0,
+    "z": 0.0,
+    "yaw": -45.0
+  },
+  {
+    "mesh": "/Game/Characters/SK_MarketDealer/SkeletalMeshes/SK_MarketDealer",
+    "x": 3660.0,
+    "y": -3660.0,
+    "z": 0.0,
+    "yaw": -135.0
+  },
+  {
+    "mesh": "/Game/Characters/SK_MarketDealer/SkeletalMeshes/SK_MarketDealer",
+    "x": -3660.0,
+    "y": -3660.0,
+    "z": 0.0,
+    "yaw": 135.0
+  },
+  {
+    "mesh": "/Game/Characters/SK_MarketDealer/SkeletalMeshes/SK_MarketDealer",
+    "x": -3660.0,
+    "y": 3660.0,
+    "z": 0.0,
+    "yaw": 45.0
+  },
+  {
+    "mesh": "/Game/Characters/SK_Clinic/SkeletalMeshes/SK_Clinic",
+    "x": -4120.0,
+    "y": -4120.0,
+    "z": 0.0,
+    "yaw": 135.0
+  },
+  {
+    "mesh": "/Game/Characters/SK_GunDealer/SkeletalMeshes/SK_GunDealer",
+    "x": 3120.0,
+    "y": -3120.0,
+    "z": 0.0,
+    "yaw": -135.0
+  }
+]

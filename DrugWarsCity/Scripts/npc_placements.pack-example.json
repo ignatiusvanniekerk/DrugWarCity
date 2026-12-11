@@ -1,0 +1,23 @@
+[
+  {
+    "_comment": "Blueprint entry: keeps the pack's own animations, mesh and components.",
+    "blueprint": "/Game/FantasyVillage/Characters/BP_Blacksmith",
+    "x": 680.0,
+    "y": 0.0,
+    "z": 0.0,
+    "face_x": 0.0,
+    "face_y": 0.0,
+    "forward": "+X",
+    "scale": 1.0
+  },
+  {
+    "_comment": "Raw mesh entry with an explicit anim blueprint class.",
+    "mesh": "/Game/FantasyVillage/Characters/SK_Guard/SK_Guard",
+    "x": -680.0,
+    "y": 0.0,
+    "z": 0.0,
+    "yaw": 90.0,
+    "anim": "/Game/FantasyVillage/Characters/ABP_Idle.ABP_Idle_C",
+    "scale": 1.0
+  }
+]

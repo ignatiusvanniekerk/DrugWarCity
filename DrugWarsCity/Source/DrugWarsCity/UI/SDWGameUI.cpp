@@ -205,7 +205,7 @@ TSharedRef<SWidget> SDWGameUI::BuildTopBar()
 		return FText::FromString(GM ? GM->FormatMoney(GM->Debt) : TEXT("$0"));
 	}), FLinearColor(0.95f, 0.4f, 0.35f));
 
-	AddStat(TEXT("BANK"), TAttribute<FText>::CreateLambda([this]()
+	AddStat(TEXT("GUILD"), TAttribute<FText>::CreateLambda([this]()
 	{
 		ADWGameMode* GM = GetGM();
 		return FText::FromString(GM ? GM->FormatMoney(GM->Bank) : TEXT("$0"));
@@ -217,7 +217,7 @@ TSharedRef<SWidget> SDWGameUI::BuildTopBar()
 		return FText::FromString(GM ? FString::Printf(TEXT("%d%%"), GM->GetHeatPct()) : TEXT("0%"));
 	}), HeatColor());
 
-	AddStat(TEXT("COAT"), TAttribute<FText>::CreateLambda([this]()
+	AddStat(TEXT("SATCHEL"), TAttribute<FText>::CreateLambda([this]()
 	{
 		ADWGameMode* GM = GetGM();
 		return FText::FromString(GM ? FString::Printf(TEXT("%d / %d"), GM->GetUsedCapacity(), GM->CoatCapacity) : TEXT("0 / 100"));
@@ -237,7 +237,7 @@ TSharedRef<SWidget> SDWGameUI::BuildTopBar()
 		.Text_Lambda([this]()
 		{
 			ADWGameMode* GM = GetGM();
-			return FText::FromString(GM ? GM->CurrentDistrict.ToUpper() : TEXT("THE BRONX"));
+			return FText::FromString(GM ? GM->CurrentDistrict.ToUpper() : TEXT("OLD TOWN"));
 		})
 		.Font(DWFont(15, true))
 		.ColorAndOpacity(FSlateColor(FLinearColor(0.85f, 0.75f, 0.45f)))
@@ -351,8 +351,8 @@ TSharedRef<SWidget> SDWGameUI::BuildTrade()
 		.Text_Lambda([this]()
 		{
 			ADWPlayerController* C = GetPC();
-			const FString Name = C ? C->GetTradeDistrictName() : TEXT("Market");
-			return FText::FromString(FString::Printf(TEXT("%s MARKET"), *Name.ToUpper()));
+			const FString Name = C ? C->GetTradeDistrictName() : TEXT("Bazaar");
+			return FText::FromString(FString::Printf(TEXT("%s BAZAAR"), *Name.ToUpper()));
 		})
 		.Font(DWFont(28, true))
 		.ColorAndOpacity(FSlateColor(FLinearColor(0.95f, 0.85f, 0.55f)))
@@ -520,7 +520,7 @@ TSharedRef<SWidget> SDWGameUI::BuildBank()
 {
 	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
 
-	Box->AddSlot().AutoHeight()[ MakeText(FText::FromString(TEXT("BRONX SAVINGS & LOAN")), 28, FLinearColor(0.85f, 0.8f, 0.55f), true) ];
+	Box->AddSlot().AutoHeight()[ MakeText(FText::FromString(TEXT("MERCHANTS' GUILD")), 28, FLinearColor(0.85f, 0.8f, 0.55f), true) ];
 	Box->AddSlot().AutoHeight().Padding(FMargin(0.f, 4.f, 0.f, 16.f))
 	[
 		MakeText(FText::FromString(TEXT("The teller looks through you. Savings earn 3% a day. Your debt earns a lot more.")), 13, FLinearColor(0.6f, 0.6f, 0.64f))
@@ -542,7 +542,7 @@ TSharedRef<SWidget> SDWGameUI::BuildBank()
 		return FText::FromString(GM ? GM->FormatMoney(GM->Cash) : TEXT("$0"));
 	}), FLinearColor(0.55f, 0.95f, 0.55f));
 
-	AddMoneyLine(TEXT("Bank balance"), TAttribute<FText>::CreateLambda([this]()
+	AddMoneyLine(TEXT("Guild savings"), TAttribute<FText>::CreateLambda([this]()
 	{
 		ADWGameMode* GM = GetGM();
 		return FText::FromString(GM ? GM->FormatMoney(GM->Bank) : TEXT("$0"));
@@ -606,7 +606,7 @@ TSharedRef<SWidget> SDWGameUI::BuildBank()
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().FillWidth(1.f)
 		[
-			MakeText(FText::FromString(TEXT("Stored cash stays safe from muggers and cops.")), 12, FLinearColor(0.55f, 0.55f, 0.6f))
+			MakeText(FText::FromString(TEXT("Stored coin stays safe from thieves and cutthroats.")), 12, FLinearColor(0.55f, 0.55f, 0.6f))
 		]
 		+ SHorizontalBox::Slot().AutoWidth()[ CloseButton() ]
 	];
@@ -620,7 +620,7 @@ TSharedRef<SWidget> SDWGameUI::BuildLoan()
 {
 	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
 
-	Box->AddSlot().AutoHeight()[ MakeText(FText::FromString(TEXT("THE LOAN SHARK")), 28, FLinearColor(0.95f, 0.35f, 0.3f), true) ];
+	Box->AddSlot().AutoHeight()[ MakeText(FText::FromString(TEXT("THE MONEYLENDER")), 28, FLinearColor(0.95f, 0.35f, 0.3f), true) ];
 	Box->AddSlot().AutoHeight().Padding(FMargin(0.f, 4.f, 0.f, 16.f))
 	[
 		MakeText(FText::FromString(TEXT("\"You're late, but I'm a generous man. I'm always hiring, and I always collect.\"")), 14, FLinearColor(0.8f, 0.6f, 0.55f))
@@ -723,14 +723,14 @@ TSharedRef<SWidget> SDWGameUI::BuildStash()
 {
 	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
 
-	Box->AddSlot().AutoHeight()[ MakeText(FText::FromString(TEXT("YOUR STASH")), 28, FLinearColor(0.7f, 0.7f, 0.85f), true) ];
+	Box->AddSlot().AutoHeight()[ MakeText(FText::FromString(TEXT("YOUR HIDDEN CACHE")), 28, FLinearColor(0.7f, 0.7f, 0.85f), true) ];
 	Box->AddSlot().AutoHeight().Padding(FMargin(0.f, 4.f, 0.f, 14.f))
 	[
 		SNew(STextBlock)
 		.Text_Lambda([this]()
 		{
 			ADWGameMode* GM = GetGM();
-			return FText::FromString(GM ? FString::Printf(TEXT("Hidden under the floorboards. Coat capacity %d/%d. Stash contents are safe from cops and muggers."),
+			return FText::FromString(GM ? FString::Printf(TEXT("Hidden under the floorboards. Coat capacity %d/%d. Cache contents are safe from thieves and cutthroats."),
 				GM->GetUsedCapacity(), GM->CoatCapacity) : FText::GetEmpty().ToString());
 		})
 		.Font(DWFont(13))
@@ -741,7 +741,7 @@ TSharedRef<SWidget> SDWGameUI::BuildStash()
 	TSharedRef<SHorizontalBox> Head = SNew(SHorizontalBox);
 	Head->AddSlot().FillWidth(1.f)[ MakeText(FText::FromString(TEXT("GOOD")), 11, FLinearColor(0.5f, 0.5f, 0.55f), true) ];
 	Head->AddSlot().AutoWidth().MinWidth(80.f).MaxWidth(80.f)[ MakeText(FText::FromString(TEXT("COAT")), 11, FLinearColor(0.5f, 0.5f, 0.55f), true) ];
-	Head->AddSlot().AutoWidth().MinWidth(80.f).MaxWidth(80.f)[ MakeText(FText::FromString(TEXT("STASH")), 11, FLinearColor(0.5f, 0.5f, 0.55f), true) ];
+	Head->AddSlot().AutoWidth().MinWidth(80.f).MaxWidth(80.f)[ MakeText(FText::FromString(TEXT("CACHE")), 11, FLinearColor(0.5f, 0.5f, 0.55f), true) ];
 	Head->AddSlot().AutoWidth().MinWidth(300.f).MaxWidth(300.f)[ MakeText(FText::FromString(TEXT("MOVE")), 11, FLinearColor(0.5f, 0.5f, 0.55f), true) ];
 	Box->AddSlot().AutoHeight().Padding(FMargin(10.f, 0.f, 10.f, 4.f))[ Head ];
 
@@ -862,7 +862,7 @@ TSharedRef<SWidget> SDWGameUI::BuildClinic()
 {
 	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
 
-	Box->AddSlot().AutoHeight()[ MakeText(FText::FromString(TEXT("BACK-ALLEY CLINIC")), 28, FLinearColor(0.95f, 0.6f, 0.65f), true) ];
+	Box->AddSlot().AutoHeight()[ MakeText(FText::FromString(TEXT("THE APOTHECARY")), 28, FLinearColor(0.95f, 0.6f, 0.65f), true) ];
 	Box->AddSlot().AutoHeight().Padding(FMargin(0.f, 4.f, 0.f, 16.f))
 	[
 		MakeText(FText::FromString(TEXT("\"No insurance, no problem. Cash up front. Bite down on this.\"")), 14, FLinearColor(0.8f, 0.7f, 0.7f))
@@ -913,7 +913,7 @@ TSharedRef<SWidget> SDWGameUI::BuildClinic()
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().FillWidth(1.f)
 		[
-			MakeText(FText::FromString(TEXT("Cops, muggings and bad decisions cost HP. Zero HP ends the run.")), 12, FLinearColor(0.55f, 0.55f, 0.6f))
+			MakeText(FText::FromString(TEXT("Cutthroats, ambushes and bad decisions cost HP. Zero HP ends the run.")), 12, FLinearColor(0.55f, 0.55f, 0.6f))
 		]
 		+ SHorizontalBox::Slot().AutoWidth()[ CloseButton() ]
 	];
@@ -927,16 +927,16 @@ TSharedRef<SWidget> SDWGameUI::BuildDealer()
 {
 	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
 
-	Box->AddSlot().AutoHeight()[ MakeText(FText::FromString(TEXT("THE DEALER")), 28, FLinearColor(0.95f, 0.85f, 0.35f), true) ];
+	Box->AddSlot().AutoHeight()[ MakeText(FText::FromString(TEXT("THE BLACKSMITH")), 28, FLinearColor(0.95f, 0.85f, 0.35f), true) ];
 	Box->AddSlot().AutoHeight().Padding(FMargin(0.f, 4.f, 0.f, 16.f))
 	[
-		MakeText(FText::FromString(TEXT("\"You want protection? A piece changes the math when the cops get handsy.\"")), 14, FLinearColor(0.8f, 0.75f, 0.6f))
+		MakeText(FText::FromString(TEXT("\"You want protection? Good iron changes the odds when the watch turns a blind eye.\"")), 14, FLinearColor(0.8f, 0.75f, 0.6f))
 	];
 
 	Box->AddSlot().AutoHeight().Padding(FMargin(0.f, 3.f, 0.f, 18.f))
 	[
 		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().FillWidth(1.f)[ MakeText(FText::FromString(TEXT("Revolver, no serial")), 20, FLinearColor(0.85f, 0.85f, 0.85f)) ]
+		+ SHorizontalBox::Slot().FillWidth(1.f)[ MakeText(FText::FromString(TEXT("Iron blade, castle-forged")), 20, FLinearColor(0.85f, 0.85f, 0.85f)) ]
 		+ SHorizontalBox::Slot().AutoWidth()[ MakeText(FText::FromString(TEXT("$2,500")), 24, FLinearColor(0.95f, 0.85f, 0.35f), true) ]
 	];
 	Box->AddSlot().AutoHeight().Padding(FMargin(0.f, 3.f, 0.f, 18.f))
@@ -961,7 +961,7 @@ TSharedRef<SWidget> SDWGameUI::BuildDealer()
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth()
 		[
-			SmallButton(FText::FromString(TEXT("BUY THE PIECE")), FOnClicked::CreateLambda([this]()
+			SmallButton(FText::FromString(TEXT("BUY THE BLADE")), FOnClicked::CreateLambda([this]()
 			{
 				if (ADWGameMode* GM = GetGM())
 				{
@@ -979,7 +979,7 @@ TSharedRef<SWidget> SDWGameUI::BuildDealer()
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().FillWidth(1.f)
 		[
-			MakeText(FText::FromString(TEXT("A gun roughly doubles your odds in a fight, and doubles the trouble if you lose.")), 12, FLinearColor(0.55f, 0.55f, 0.6f))
+			MakeText(FText::FromString(TEXT("A blade roughly doubles your odds in a fight, and doubles the trouble if you lose.")), 12, FLinearColor(0.55f, 0.55f, 0.6f))
 		]
 		+ SHorizontalBox::Slot().AutoWidth()[ CloseButton() ]
 	];
@@ -993,7 +993,7 @@ TSharedRef<SWidget> SDWGameUI::BuildApartment()
 {
 	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
 
-	Box->AddSlot().AutoHeight()[ MakeText(FText::FromString(TEXT("YOUR APARTMENT")), 28, FLinearColor(0.95f, 0.82f, 0.5f), true) ];
+	Box->AddSlot().AutoHeight()[ MakeText(FText::FromString(TEXT("YOUR LODGINGS")), 28, FLinearColor(0.95f, 0.82f, 0.5f), true) ];
 	Box->AddSlot().AutoHeight().Padding(FMargin(0.f, 4.f, 0.f, 16.f))
 	[
 		MakeText(FText::FromString(TEXT("A mattress, a hot plate, and a view of a brick wall. Home sweet home.")), 14, FLinearColor(0.75f, 0.72f, 0.65f))
@@ -1162,7 +1162,7 @@ TSharedRef<SWidget> SDWGameUI::BuildSummary()
 		return FText::FromString(GM ? GM->FormatMoney(GM->Cash) : TEXT("$0"));
 	}), FLinearColor(0.55f, 0.95f, 0.55f));
 
-	ScoreLine(TEXT("Bank"), TAttribute<FText>::CreateLambda([this]() -> FText
+	ScoreLine(TEXT("Guild savings"), TAttribute<FText>::CreateLambda([this]() -> FText
 	{
 		ADWGameMode* GM = GetGM();
 		return FText::FromString(GM ? GM->FormatMoney(GM->Bank) : TEXT("$0"));
@@ -1251,16 +1251,16 @@ TSharedRef<SWidget> SDWGameUI::BuildHelp()
 
 	Line(TEXT("WASD move  •  Mouse look  •  Shift sprint  •  Space jump  •  E interact  •  Esc back  •  H help"));
 	Line(TEXT(""));
-	Line(TEXT("You start with $2,000 cash and $5,500 of debt to the loan shark. You have 30 days."));
+	Line(TEXT("You start with $2,000 cash and $5,500 of debt to the moneylender. You have 30 days."));
 	Line(TEXT("Walk between districts to burn a day and reroll the market. Buy low in one district, sell high in another."));
-	Line(TEXT("The Bronx (center) has the bank, the loan shark, your stash and your apartment."));
-	Line(TEXT("Downtown, Docks, Suburbs and Industrial each run their own market with their own price biases."));
-	Line(TEXT("Heat rises as days pass and as you take risks. High heat means more police shakedowns."));
-	Line(TEXT("The clinic in the Suburbs heals for $150 per HP. The dealer in the Docks sells a gun for $2,500."));
-	Line(TEXT("Your coat holds 100 units. Upgrade it at the stash for $1,500."));
-	Line(TEXT("Score is net worth at the end: cash + bank + product value - debt."));
+	Line(TEXT("Old Town (center) has the Merchants' Guild, the moneylender, your hidden cache and your lodgings."));
+	Line(TEXT("Market Square, Riverside, the Outskirts and the Forge District each run their own bazaar with their own price biases."));
+	Line(TEXT("Heat rises as days pass and as you take risks. High heat means more watch shakedowns."));
+	Line(TEXT("The apothecary in the Outskirts heals for $150 per HP. The blacksmith in Riverside sells an iron blade for $2,500."));
+	Line(TEXT("Your satchel holds 100 units. Upgrade it at the cache for $1,500."));
+	Line(TEXT("Score is net worth at the end: coin + guild savings + goods value - debt."));
 	Line(TEXT(""));
-	Line(TEXT("Lose conditions: death, arrest, or running out of days. You can limp to day 30 if you're broke."));
+	Line(TEXT("Lose conditions: death, the gallows, or running out of days. You can limp to day 30 if you're broke."));
 
 	Box->AddSlot().AutoHeight().Padding(FMargin(0.f, 24.f, 0.f, 0.f))
 	[

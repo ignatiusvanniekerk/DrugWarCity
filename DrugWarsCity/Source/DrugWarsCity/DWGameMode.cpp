@@ -26,11 +26,11 @@
 namespace
 {
 	const FVector DistrictCenters[] = {
-		FVector(0.f, 0.f, 0.f),           // The Bronx (hub)
-		FVector(3400.f, 3400.f, 0.f),     // Downtown
-		FVector(3400.f, -3400.f, 0.f),    // Docks
-		FVector(-3400.f, -3400.f, 0.f),   // Suburbs
-		FVector(-3400.f, 3400.f, 0.f)     // Industrial
+		FVector(0.f, 0.f, 0.f),           // Old Town (hub)
+		FVector(3400.f, 3400.f, 0.f),     // Market Square
+		FVector(3400.f, -3400.f, 0.f),    // Riverside
+		FVector(-3400.f, -3400.f, 0.f),   // Outskirts
+		FVector(-3400.f, 3400.f, 0.f)     // Forge District
 	};
 
 	UMaterialInterface* GetBaseMaterial()
@@ -120,14 +120,14 @@ void ADWGameMode::StartPlay()
 	RollPrices();
 
 	CurrentDistrictIndex = 0;
-	CurrentDistrict = TEXT("The Bronx");
+	CurrentDistrict = TEXT("Old Town");
 
 	UE_LOG(LogTemp, Display, TEXT("[DW] StartPlay day=%d cash=%d debt=%d goods=%d markets=%d"),
 		Day, Cash, Debt, Goods.Num(), Markets.Num());
 
 	if (ADWPlayerController* PC = GetDWPlayerController())
 	{
-		PC->ShowToast(TEXT("Day 1. You owe the loan shark $5,500. Walk the block, buy low, sell high."), 8.f);
+		PC->ShowToast(TEXT("Day 1. You owe the moneylender $5,500. Walk the town, buy low, sell high."), 8.f);
 	}
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("DWSmokeTest")))
@@ -171,11 +171,11 @@ void ADWGameMode::Tick(float DeltaSeconds)
 	{
 		if (P.X >= 0.f)
 		{
-			Idx = (P.Y >= 0.f) ? 1 : 2; // Downtown / Docks
+			Idx = (P.Y >= 0.f) ? 1 : 2; // Market Square / Riverside
 		}
 		else
 		{
-			Idx = (P.Y < 0.f) ? 3 : 4; // Suburbs / Industrial
+			Idx = (P.Y < 0.f) ? 3 : 4; // Outskirts / Forge District
 		}
 	}
 
@@ -202,19 +202,19 @@ void ADWGameMode::BuildGoods()
 		FLinearColor(0.35f, 0.85f, 0.35f), TEXT("Brick weed in a sandwich bag. America's starter drug.") });
 
 	DistrictNames = {
-		FText::FromString(TEXT("The Bronx")),
-		FText::FromString(TEXT("Downtown")),
-		FText::FromString(TEXT("Docks")),
-		FText::FromString(TEXT("Suburbs")),
-		FText::FromString(TEXT("Industrial"))
+		FText::FromString(TEXT("Old Town")),
+		FText::FromString(TEXT("Market Square")),
+		FText::FromString(TEXT("Riverside")),
+		FText::FromString(TEXT("Outskirts")),
+		FText::FromString(TEXT("Forge District"))
 	};
 
 	DistrictColors = {
-		FLinearColor(0.95f, 0.8f, 0.2f),
-		FLinearColor(0.7f, 0.4f, 0.95f),
-		FLinearColor(0.2f, 0.8f, 0.9f),
-		FLinearColor(0.4f, 0.9f, 0.45f),
-		FLinearColor(0.95f, 0.5f, 0.2f)
+		FLinearColor(0.95f, 0.8f, 0.35f),
+		FLinearColor(0.95f, 0.62f, 0.25f),
+		FLinearColor(0.35f, 0.75f, 0.8f),
+		FLinearColor(0.55f, 0.85f, 0.45f),
+		FLinearColor(0.95f, 0.45f, 0.2f)
 	};
 
 	Markets.Empty();
@@ -225,10 +225,10 @@ void ADWGameMode::RollPrices()
 {
 	// Per-district bias, goods order: Acid, Cocaine, Ecstasy, Heroin, Ludes, Weed.
 	static const float Bias[4][DW_NumDrugs] = {
-		{ 0.95f, 1.30f, 1.10f, 1.00f, 1.05f, 1.00f }, // Downtown
-		{ 1.10f, 1.05f, 1.00f, 0.80f, 1.00f, 0.65f }, // Docks
-		{ 1.00f, 1.15f, 0.85f, 1.05f, 0.70f, 0.80f }, // Suburbs
-		{ 0.80f, 1.10f, 1.05f, 1.10f, 1.00f, 1.00f }  // Industrial
+		{ 0.95f, 1.30f, 1.10f, 1.00f, 1.05f, 1.00f }, // Market Square
+		{ 1.10f, 1.05f, 1.00f, 0.80f, 1.00f, 0.65f }, // Riverside
+		{ 1.00f, 1.15f, 0.85f, 1.05f, 0.70f, 0.80f }, // Outskirts
+		{ 0.80f, 1.10f, 1.05f, 1.10f, 1.00f, 1.00f }  // Forge District
 	};
 
 	const float Swing = 1.45f;
@@ -318,15 +318,15 @@ FText ADWGameMode::SpotName(EDWSpot Spot, int32 MarketIdx) const
 	case EDWSpot::Market:
 		if (DistrictNames.IsValidIndex(MarketIdx + 1))
 		{
-			return FText::FromString(DistrictNames[MarketIdx + 1].ToString() + TEXT(" Market"));
+			return FText::FromString(DistrictNames[MarketIdx + 1].ToString() + TEXT(" Bazaar"));
 		}
-		return FText::FromString(TEXT("Market"));
-	case EDWSpot::Bank: return FText::FromString(TEXT("Bronx Savings & Loan"));
-	case EDWSpot::LoanShark: return FText::FromString(TEXT("Loan Shark"));
-	case EDWSpot::Stash: return FText::FromString(TEXT("Stash"));
-	case EDWSpot::Clinic: return FText::FromString(TEXT("Back-Alley Clinic"));
-	case EDWSpot::Dealer: return FText::FromString(TEXT("The Dealer"));
-	case EDWSpot::Apartment: return FText::FromString(TEXT("Your Apartment"));
+		return FText::FromString(TEXT("Bazaar"));
+	case EDWSpot::Bank: return FText::FromString(TEXT("Merchants' Guild"));
+	case EDWSpot::LoanShark: return FText::FromString(TEXT("The Moneylender"));
+	case EDWSpot::Stash: return FText::FromString(TEXT("Hidden Cache"));
+	case EDWSpot::Clinic: return FText::FromString(TEXT("The Apothecary"));
+	case EDWSpot::Dealer: return FText::FromString(TEXT("The Blacksmith"));
+	case EDWSpot::Apartment: return FText::FromString(TEXT("Your Lodgings"));
 	}
 	return FText::FromString(TEXT("Spot"));
 }
@@ -475,7 +475,7 @@ bool ADWGameMode::StoreToStash(int32 GoodIdx, int32 Qty, FText& OutMsg)
 	Qty = FMath::Min(Qty, Inventory[GoodIdx]);
 	Inventory[GoodIdx] -= Qty;
 	Stash[GoodIdx] += Qty;
-	OutMsg = FText::FromString(FString::Printf(TEXT("Stashed %d %s."), Qty, *Goods[GoodIdx].Name.ToString()));
+	OutMsg = FText::FromString(FString::Printf(TEXT("Cached %d %s."), Qty, *Goods[GoodIdx].Name.ToString()));
 	return true;
 }
 
@@ -492,12 +492,12 @@ bool ADWGameMode::TakeFromStash(int32 GoodIdx, int32 Qty, FText& OutMsg)
 	}
 	if (Qty <= 0)
 	{
-		OutMsg = FText::FromString(TEXT("Your coat is already full."));
+		OutMsg = FText::FromString(TEXT("Your satchel is already full."));
 		return false;
 	}
 	Stash[GoodIdx] -= Qty;
 	Inventory[GoodIdx] += Qty;
-	OutMsg = FText::FromString(FString::Printf(TEXT("Took %d %s from the stash."), Qty, *Goods[GoodIdx].Name.ToString()));
+	OutMsg = FText::FromString(FString::Printf(TEXT("Took %d %s from the cache."), Qty, *Goods[GoodIdx].Name.ToString()));
 	return true;
 }
 
@@ -550,18 +550,18 @@ bool ADWGameMode::BuyGun(FText& OutMsg)
 {
 	if (Guns > 0)
 	{
-		OutMsg = FText::FromString(TEXT("You already have a piece."));
+		OutMsg = FText::FromString(TEXT("You already carry an iron blade."));
 		return false;
 	}
 	const int32 Cost = 2500;
 	if (Cash < Cost)
 	{
-		OutMsg = FText::FromString(TEXT("The dealer shakes his head. 'Come back with real money.'"));
+		OutMsg = FText::FromString(TEXT("The blacksmith shakes his head. 'Come back with real coin.'"));
 		return false;
 	}
 	Cash -= Cost;
 	Guns = 1;
-	OutMsg = FText::FromString(TEXT("You bought a revolver with no serial number. Fight odds improved."));
+	OutMsg = FText::FromString(TEXT("You bought a sturdy iron blade. Fight odds improved."));
 	return true;
 }
 
@@ -592,7 +592,7 @@ void ADWGameMode::AdvanceDay(const FString& Reason)
 
 	if (Day > MaxDays)
 	{
-		FinishRun(TEXT("Thirty days gone. The loan shark wants his money, and the city moves on."));
+		FinishRun(TEXT("Thirty days gone. The moneylender wants his coin, and the town moves on."));
 		return;
 	}
 
@@ -700,8 +700,8 @@ void ADWGameMode::RollEvent()
 	}
 	case 2:
 	{
-		Title = FText::FromString(TEXT("MUGGING"));
-		Body = FText::FromString(TEXT("Two kids with a box cutter step out of an alley. 'Empty the pockets, old man.'"));
+		Title = FText::FromString(TEXT("AMBUSH"));
+		Body = FText::FromString(TEXT("Two ruffians with cudgels step out of an alley. 'Empty the pockets, traveler.'"));
 		Options.Add({ FText::FromString(TEXT("HAND OVER YOUR CASH")), 1 });
 		Options.Add({ FText::FromString(TEXT("SWING FIRST")), 2 });
 		break;
@@ -714,7 +714,7 @@ void ADWGameMode::RollEvent()
 			FMath::RoundToInt(Markets[EventMarket].Prices[EventGood] * 0.55f));
 		Title = FText::FromString(TEXT("MARKET CRASH"));
 		Body = FText::FromString(FString::Printf(
-			TEXT("Cops kicked in a stash house uptown and every dealer is dumping product. %s prices just fell through the floor in %s."),
+			TEXT("The town watch raided a smuggler's cellar and every peddler is dumping stock. %s prices just fell through the floor in %s."),
 			*GoodName, *MarketName));
 		Options.Add({ FText::FromString(TEXT("DAMN.")), 1 });
 		break;
@@ -727,7 +727,7 @@ void ADWGameMode::RollEvent()
 			Markets[EventMarket].Prices[EventGood] * 1.65f);
 		Title = FText::FromString(TEXT("MARKET SPIKE"));
 		Body = FText::FromString(FString::Printf(
-			TEXT("A shipment went missing off a freighter. %s is suddenly worth its weight in gold in %s."),
+			TEXT("A river barge lost a shipment below the falls. %s is suddenly worth its weight in gold in %s."),
 			*GoodName, *MarketName));
 		Options.Add({ FText::FromString(TEXT("GOOD TO KNOW.")), 1 });
 		break;
@@ -738,10 +738,10 @@ void ADWGameMode::RollEvent()
 		const FString GoodName = Goods[EventGood].Name.ToString();
 		const int32 Fit = FMath::Min(Found, GetFreeCapacity());
 		Inventory[EventGood] += Fit;
-		Title = FText::FromString(TEXT("FOUND STASH"));
+		Title = FText::FromString(TEXT("FOUND CACHE"));
 		Body = Fit > 0
-			? FText::FromString(FString::Printf(TEXT("Behind a dumpster: a sandwich bag with %d hits of %s. Finders keepers. You pocket %d."), Found, *GoodName, Fit))
-			: FText::FromString(FString::Printf(TEXT("Behind a dumpster: %d hits of %s. Your coat is too full to take any."), Found, *GoodName));
+			? FText::FromString(FString::Printf(TEXT("Behind a cellar barrel: a pouch with %d hits of %s. Finders keepers. You pocket %d."), Found, *GoodName, Fit))
+			: FText::FromString(FString::Printf(TEXT("Behind a cellar barrel: %d hits of %s. Your satchel is too full to take any."), Found, *GoodName));
 		Options.Add({ FText::FromString(TEXT("NICE.")), 1 });
 		break;
 	}
@@ -896,7 +896,7 @@ void ADWGameMode::ResolveEvent(int32 Choice)
 				Cash -= Lost;
 				Health = FMath::Max(1, Health - 4);
 				Result = FText::FromString(FString::Printf(
-					TEXT("The box cutter finds your arm. They take %s and leave you bleeding. -4 HP."),
+					TEXT("A cudgel cracks your arm. They take %s and leave you bleeding. -4 HP."),
 					*FormatMoney(Lost)));
 			}
 		}
@@ -1005,7 +1005,7 @@ void ADWGameMode::BuildCity()
 		SpawnSign(World, DistrictNames[D].ToString(), SignPos, DistrictColors[D],
 			ToCenter.Rotation(), 230.f);
 	}
-	SpawnSign(World, TEXT("THE BRONX"), FVector(0.f, 1250.f, 420.f), DistrictColors[0],
+	SpawnSign(World, TEXT("OLD TOWN"), FVector(0.f, 1250.f, 420.f), DistrictColors[0],
 		FRotator(0.f, 180.f, 0.f), 230.f);
 
 	// Building blocks.
@@ -1031,6 +1031,28 @@ void ADWGameMode::BuildCity()
 					break;
 				}
 			}
+
+			// Footprints of the authored landmark buildings (placed in the map by
+			// Scripts/import_buildings.py). Keep generated blocks off them.
+			const FVector ReservedCenters[] = {
+				FVector(-1500.f, 0.f, 0.f),      // bank
+				FVector(0.f, -1700.f, 0.f),      // pawn / hideout
+				FVector(4107.f, 4107.f, 0.f),    // downtown market
+				FVector(4107.f, -4107.f, 0.f),   // docks market
+				FVector(-4107.f, -4107.f, 0.f),  // suburbs market
+				FVector(-4107.f, 4107.f, 0.f),   // industrial market
+				FVector(-4607.f, -4607.f, 0.f),  // clinic
+				FVector(3607.f, -3607.f, 0.f)    // gun dealer
+			};
+			for (const FVector& Reserved : ReservedCenters)
+			{
+				if (FVector::Dist2D(FVector(X, Y, 0.f), Reserved) < 2300.f)
+				{
+					bNearDistrict = true;
+					break;
+				}
+			}
+
 			if (bNearDistrict || RandomFloat() < 0.22f)
 			{
 				continue;
@@ -1069,18 +1091,18 @@ void ADWGameMode::BuildCity()
 		}
 	};
 
-	AddSpot(EDWSpot::Bank, 0, FVector(-500.f, 0.f, 0.f), TEXT("BANK"), FLinearColor(0.9f, 0.85f, 0.55f));
-	AddSpot(EDWSpot::LoanShark, 0, FVector(500.f, 0.f, 0.f), TEXT("LOAN SHARK"), FLinearColor(0.9f, 0.3f, 0.3f));
-	AddSpot(EDWSpot::Stash, 0, FVector(0.f, 500.f, 0.f), TEXT("STASH"), FLinearColor(0.6f, 0.6f, 0.75f));
-	AddSpot(EDWSpot::Apartment, 0, FVector(0.f, -500.f, 0.f), TEXT("YOUR APARTMENT"), FLinearColor(0.95f, 0.8f, 0.45f));
+	AddSpot(EDWSpot::Bank, 0, FVector(-500.f, 0.f, 0.f), TEXT("MERCHANTS GUILD"), FLinearColor(0.9f, 0.8f, 0.45f));
+	AddSpot(EDWSpot::LoanShark, 0, FVector(500.f, 0.f, 0.f), TEXT("MONEYLENDER"), FLinearColor(0.9f, 0.3f, 0.25f));
+	AddSpot(EDWSpot::Stash, 0, FVector(0.f, 500.f, 0.f), TEXT("HIDDEN CACHE"), FLinearColor(0.6f, 0.6f, 0.75f));
+	AddSpot(EDWSpot::Apartment, 0, FVector(0.f, -500.f, 0.f), TEXT("YOUR LODGINGS"), FLinearColor(0.95f, 0.78f, 0.42f));
 
-	AddSpot(EDWSpot::Market, 0, DistrictCenters[1], TEXT("DOWNTOWN MARKET"), DistrictColors[1]);
-	AddSpot(EDWSpot::Market, 1, DistrictCenters[2], TEXT("DOCKS MARKET"), DistrictColors[2]);
-	AddSpot(EDWSpot::Market, 2, DistrictCenters[3], TEXT("SUBURBS MARKET"), DistrictColors[3]);
-	AddSpot(EDWSpot::Market, 3, DistrictCenters[4], TEXT("INDUSTRIAL MARKET"), DistrictColors[4]);
+	AddSpot(EDWSpot::Market, 0, DistrictCenters[1], TEXT("MARKET SQUARE BAZAAR"), DistrictColors[1]);
+	AddSpot(EDWSpot::Market, 1, DistrictCenters[2], TEXT("RIVERSIDE BAZAAR"), DistrictColors[2]);
+	AddSpot(EDWSpot::Market, 2, DistrictCenters[3], TEXT("OUTSKIRTS BAZAAR"), DistrictColors[3]);
+	AddSpot(EDWSpot::Market, 3, DistrictCenters[4], TEXT("FORGE DISTRICT BAZAAR"), DistrictColors[4]);
 
-	AddSpot(EDWSpot::Clinic, 0, DistrictCenters[3] + FVector(-500.f, -500.f, 0.f), TEXT("CLINIC"), FLinearColor(0.95f, 0.55f, 0.6f));
-	AddSpot(EDWSpot::Dealer, 0, DistrictCenters[2] + FVector(-500.f, 500.f, 0.f), TEXT("DEALER"), FLinearColor(0.95f, 0.75f, 0.2f));
+	AddSpot(EDWSpot::Clinic, 0, DistrictCenters[3] + FVector(-500.f, -500.f, 0.f), TEXT("APOTHECARY"), FLinearColor(0.7f, 0.95f, 0.65f));
+	AddSpot(EDWSpot::Dealer, 0, DistrictCenters[2] + FVector(-500.f, 500.f, 0.f), TEXT("BLACKSMITH"), FLinearColor(0.95f, 0.55f, 0.2f));
 
 	// Lighting / atmosphere.
 	if (ADirectionalLight* Sun = World->SpawnActor<ADirectionalLight>(

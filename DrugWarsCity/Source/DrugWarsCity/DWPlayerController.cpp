@@ -157,7 +157,7 @@ FString ADWPlayerController::GetTradeDistrictName() const
 			return GM->DistrictNames[TradeMarketIdx + 1].ToString();
 		}
 	}
-	return TEXT("Market");
+	return TEXT("Bazaar");
 }
 
 void ADWPlayerController::BeginEvent(const FText& Title, const FText& Body, const TArray<FDWEventOption>& Options)
