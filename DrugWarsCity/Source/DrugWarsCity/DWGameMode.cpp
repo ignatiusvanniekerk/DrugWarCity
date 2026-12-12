@@ -27,11 +27,11 @@
 namespace
 {
 	const FVector DistrictCenters[] = {
-		FVector(0.f, 0.f, 0.f),           // Old Town (hub)
-		FVector(4600.f, 4600.f, 0.f),     // Market Square
-		FVector(4600.f, -4600.f, 0.f),    // Riverside
-		FVector(-4600.f, -4600.f, 0.f),   // Outskirts
-		FVector(-4600.f, 4600.f, 0.f)     // Forge District
+		FVector(0.f, 0.f, 1330.f),              // Old Town hub (round centre island plateau)
+		FVector(32000.f, 32000.f, 1321.f),      // Market Square (NE corner island)
+		FVector(32000.f, -32000.f, 1321.f),     // Riverside (SE corner island)
+		FVector(-32000.f, -32000.f, 1321.f),    // Outskirts (SW corner island)
+		FVector(-32000.f, 32000.f, 1321.f)      // Forge District (NW corner island, sculpted landscape)
 	};
 
 	UMaterialInterface* GetBaseMaterial()
@@ -352,28 +352,29 @@ void ADWGameMode::Tick(float DeltaSeconds)
 
 	const FVector P = Pawn->GetActorLocation();
 
-	// Open world: falling off an island into the water puts you back on the last shore.
+	// Open world: the five islands sit ~1330 up with the sea surface at z=-150.
+	// Falling off an island into the water puts you back on the last shore.
 	if (P.Z < -40.f)
 	{
 		Pawn->SetActorLocation(LastSafeGroundLocation);
 		PC->ShowToast(TEXT("You slip into the shallows and wade back to shore."), 3.f);
 		return;
 	}
-	if (P.Z > 0.f)
+	if (P.Z > 800.f)
 	{
 		LastSafeGroundLocation = P;
 	}
 
+	// District = nearest island centre (hub or one of the four corner islands).
 	int32 Idx = 0;
-	if (P.Size2D() > 1500.f)
+	float BestDist2 = BIG_NUMBER;
+	for (int32 D = 0; D < 5; ++D)
 	{
-		if (P.X >= 0.f)
+		const float Dist2 = FVector::DistSquared2D(P, DistrictCenters[D]);
+		if (Dist2 < BestDist2)
 		{
-			Idx = (P.Y >= 0.f) ? 1 : 2; // Market Square / Riverside
-		}
-		else
-		{
-			Idx = (P.Y < 0.f) ? 3 : 4; // Outskirts / Forge District
+			BestDist2 = Dist2;
+			Idx = D;
 		}
 	}
 
@@ -1181,52 +1182,25 @@ void ADWGameMode::BuildCity()
 		return;
 	}
 
-	// Open world: five islands (Old Town hub + the four districts) in open water,
-	// joined by bridges along the diagonals. No boundary walls — falling in the
-	// water teleports you back to the last shore (see Tick).
-	SpawnBox(World, FVector(0.f, 0.f, -200.f), FVector(60000.f, 60000.f, 100.f), FLinearColor(0.05f, 0.23f, 0.42f));
+	// Open world: five real terrain islands in open water — the sculpted NW
+	// landscape, static-mesh copies of it rotated to the other three corners,
+	// and a round centre island for the Old Town hub (all saved in the map as
+	// Island_* actors). The saved WATER_Plane_Saved actor (top at z=-150, no
+	// collision) is the sea. No bridges: falling in the water teleports you
+	// back to the last shore (see Tick).
 
-	const FLinearColor IslandDirt(0.32f, 0.26f, 0.18f);
-	const FLinearColor IslandGrass(0.17f, 0.21f, 0.11f);
 	const FLinearColor RoadColor(0.34f, 0.30f, 0.23f);
-	const FLinearColor BridgeWood(0.35f, 0.26f, 0.16f);
-	const FLinearColor BridgeDark(0.25f, 0.18f, 0.11f);
 
-	// Hub island (round, covers the guild/tavern/hotspots).
-	SpawnCylinder(World, FVector(0.f, 0.f, -124.f), FVector(4800.f, 4800.f, 240.f), IslandDirt);
-	SpawnCylinder(World, FVector(0.f, 0.f, -15.f), FVector(4650.f, 4650.f, 30.f), IslandGrass);
-
+	// Short dirt roads: hub spokes on the flat plateau, and a district approach
+	// road from each bazaar toward the island's centre-facing shore.
 	for (int32 D = 1; D < 5; ++D)
 	{
 		const FVector Center = DistrictCenters[D];
 		const FVector Out = Center.GetSafeNormal2D();              // hub -> district
-		const FVector Perp(-Out.Y, Out.X, 0.f);
 		const FRotator YawRot = Out.Rotation();
 
-		// District island: ellipse, long axis across the approach so the town fits.
-		SpawnCylinder(World, Center + FVector(0.f, 0.f, -124.f), FVector(3800.f, 6000.f, 240.f), IslandDirt, YawRot);
-		SpawnCylinder(World, Center + FVector(0.f, 0.f, -15.f), FVector(3650.f, 5850.f, 30.f), IslandGrass, YawRot);
-
-		// Dirt road: hub spoke, district approach, then the bridge between shores.
-		SpawnBox(World, Out * 1200.f + FVector(0.f, 0.f, 4.f), FVector(2400.f, 700.f, 8.f), RoadColor, YawRot);
-		SpawnBox(World, Center - Out * 950.f + FVector(0.f, 0.f, 4.f), FVector(1900.f, 700.f, 8.f), RoadColor, YawRot);
-
-		// Bridge spans the water gap between hub island edge and district island edge.
-		const float CenterDist = Center.Size2D();
-		const float HubEdge = 2400.f;
-		const float DistrictEdge = CenterDist - 1900.f;
-		const float BridgeMidDist = (HubEdge + DistrictEdge) * 0.5f;
-		const float BridgeLen = (DistrictEdge - HubEdge) + 900.f;
-		const FVector BridgeMid = Out * BridgeMidDist;
-		SpawnBox(World, BridgeMid + FVector(0.f, 0.f, -8.f), FVector(BridgeLen, 720.f, 36.f), BridgeWood, YawRot);
-		for (const float Side : { -330.f, 330.f })
-		{
-			SpawnBox(World, BridgeMid + Perp * Side + FVector(0.f, 0.f, 37.f), FVector(BridgeLen, 60.f, 90.f), BridgeDark, YawRot);
-		}
-		for (const float Frac : { -0.3f, 0.f, 0.3f })
-		{
-			SpawnCylinder(World, BridgeMid + Out * (Frac * BridgeLen) + FVector(0.f, 0.f, -140.f), FVector(130.f, 130.f, 300.f), BridgeDark);
-		}
+		SpawnBox(World, Out * 1800.f + FVector(0.f, 0.f, DistrictCenters[0].Z + 4.f), FVector(2000.f, 700.f, 8.f), RoadColor, YawRot);
+		SpawnBox(World, Center - Out * 1800.f + FVector(0.f, 0.f, -10.f), FVector(2600.f, 700.f, 40.f), RoadColor, YawRot);
 	}
 
 	// Plazas under each district + the Old Town hub.
@@ -1246,7 +1220,7 @@ void ADWGameMode::BuildCity()
 		SpawnSign(World, DistrictNames[D].ToString(), SignPos, DistrictColors[D],
 			ToCenter.Rotation(), 230.f);
 	}
-	SpawnSign(World, TEXT("OLD TOWN"), FVector(0.f, 1250.f, 420.f), DistrictColors[0],
+	SpawnSign(World, TEXT("OLD TOWN"), FVector(0.f, 1250.f, 1750.f), DistrictColors[0],
 		FRotator(0.f, 180.f, 0.f), 230.f);
 
 	// Town houses: MedievalPack bodies on the building grid (square blocks are gone).
@@ -1255,119 +1229,152 @@ void ADWGameMode::BuildCity()
 	const TArray<UStaticMesh*>& ForestTrees = GetForestTreeMeshes();
 	const TArray<UStaticMesh*>& SmallProps = GetSmallPropMeshes();
 
-	// Runtime houses/trees only spawn on land (hub disc + district ellipses,
-	// shrunk a little so footprints stay ashore). Water stays empty.
-	auto IsOnIsland = [](float X, float Y) -> bool
+	// Runtime houses/trees spawn only where a downward trace finds real island
+	// terrain well above the sea (hub plateau + the four corner islands).
+	// ReservedCenters are the authored landmark footprints in world space
+	// (map actors placed by Scripts/import_buildings.py, now on the islands).
+	const FVector ReservedCenters[] = {
+		FVector(-1500.f, 0.f, 1330.f),        // Merchants' Guild (hub)
+		FVector(0.f, -1700.f, 1330.f),        // tavern / hideout (hub)
+		FVector(32707.f, 32707.f, 1332.f),    // Market Square bazaar (NE)
+		FVector(32707.f, -32707.f, 1332.f),   // Riverside bazaar (SE)
+		FVector(-32707.f, -32707.f, 1332.f),  // Outskirts bazaar (SW)
+		FVector(-32707.f, 32707.f, 1332.f),   // Forge District bazaar (NW)
+		FVector(-33207.f, -33207.f, 1327.f),  // apothecary (SW)
+		FVector(32207.f, -32207.f, 1323.f),   // blacksmith (SE)
+		// Little-town cottage clusters around each bazaar (saved MED_House_* actors).
+		FVector(33096.f, 34621.f, 0.f), FVector(34621.f, 33096.f, 0.f), FVector(33697.f, 37424.f, 0.f),     // NE town
+		FVector(33096.f, -34621.f, 0.f), FVector(34621.f, -33096.f, 0.f), FVector(33697.f, -37424.f, 0.f), // SE town
+		FVector(-33096.f, -34621.f, 0.f), FVector(-34621.f, -33096.f, 0.f), FVector(-33697.f, -37424.f, 0.f), // SW town
+		FVector(-33096.f, 34621.f, 0.f), FVector(-34621.f, 33096.f, 0.f), FVector(-33697.f, 37424.f, 0.f)  // NW town
+	};
+
+	// Terrain height at a point, or false in the sea / off-island. Only real
+	// terrain actors count (landscape + Island_* meshes), never a rooftop.
+	auto TerrainHeightAt = [World](float X, float Y, float& OutZ) -> bool
 	{
-		if ((X * X) / (2200.f * 2200.f) + (Y * Y) / (2200.f * 2200.f) <= 1.f)
+		FHitResult Hit;
+		const FCollisionQueryParams Params(FName(TEXT("TerrainTrace")), false, nullptr);
+		if (!World->LineTraceSingleByChannel(Hit, FVector(X, Y, 20000.f), FVector(X, Y, -1000.f), ECC_Visibility, Params))
 		{
-			return true;
+			return false;
 		}
-		for (int32 D = 1; D < 5; ++D)
+		if (Hit.ImpactPoint.Z < 300.f)
 		{
-			const FVector Center = DistrictCenters[D];
-			const FVector Out = Center.GetSafeNormal2D();
-			const FVector Rel = FVector(X, Y, 0.f) - Center;
-			const float O = FVector::DotProduct(Rel, Out);
-			const float P = FVector::DotProduct(Rel, FVector(-Out.Y, Out.X, 0.f));
-			if ((O * O) / (1500.f * 1500.f) + (P * P) / (2600.f * 2600.f) <= 1.f)
+			return false; // sea floor / below the waterline
+		}
+		const FString Label = Hit.GetActor() ? Hit.GetActor()->GetActorLabel() : TEXT("");
+		if (!Label.StartsWith(TEXT("Island")) && Label != TEXT("Landscape"))
+		{
+			return false;
+		}
+		OutZ = Hit.ImpactPoint.Z;
+		return true;
+	};
+
+	auto IsReserved = [&ReservedCenters](float X, float Y) -> bool
+	{
+		for (const FVector& Reserved : ReservedCenters)
+		{
+			if (FVector::Dist2D(FVector(X, Y, 0.f), Reserved) < 2300.f)
 			{
 				return true;
 			}
 		}
 		return false;
 	};
-	for (float X = -6600.f; X <= 6600.f; X += 1100.f)
+
+	// Per-island scatter on an 11 m grid. Cells keep clear of the plaza and of
+	// the road toward the centre, and must sit on reasonably flat ground.
+	for (int32 D = 0; D < 5; ++D)
 	{
-		for (float Y = -6600.f; Y <= 6600.f; Y += 1100.f)
+		const FVector Center = DistrictCenters[D];
+		const float Extent = (D == 0) ? 3300.f : 8800.f;
+		const FVector Out = (D == 0) ? FVector::ZeroVector : Center.GetSafeNormal2D();
+		for (float LX = -Extent; LX <= Extent; LX += 1100.f)
 		{
-			if (FMath::Abs(X) < 1300.f && FMath::Abs(Y) < 1300.f)
+			for (float LY = -Extent; LY <= Extent; LY += 1100.f)
 			{
-				continue;
-			}
-			// Keep the diagonal roads clear.
-			if (FMath::Abs(Y - X) < 1000.f || FMath::Abs(Y + X) < 1000.f)
-			{
-				continue;
-			}
-			// Land only: no houses or trees in the water between islands.
-			if (!IsOnIsland(X, Y))
-			{
-				continue;
-			}
-			bool bNearDistrict = false;
-			for (int32 D = 0; D < 5; ++D)
-			{
-				if (FVector::Dist2D(FVector(X, Y, 0.f), DistrictCenters[D]) < 1450.f)
+				if (FVector(LX, LY, 0.f).Size2D() < 1450.f)
 				{
-					bNearDistrict = true;
-					break;
+					continue; // plaza
 				}
-			}
-
-			// Footprints of the authored landmark buildings (placed in the map by
-			// Scripts/import_buildings.py). Keep generated blocks off them.
-			const FVector ReservedCenters[] = {
-				FVector(-1500.f, 0.f, 0.f),      // Merchants' Guild
-				FVector(0.f, -1700.f, 0.f),      // tavern / hideout
-				FVector(5307.f, 5307.f, 0.f),    // Market Square bazaar
-				FVector(5307.f, -5307.f, 0.f),   // Riverside bazaar
-				FVector(-5307.f, -5307.f, 0.f),  // Outskirts bazaar
-				FVector(-5307.f, 5307.f, 0.f),   // Forge District bazaar
-				FVector(-5802.f, -5802.f, 0.f),  // apothecary
-				FVector(4807.f, -4807.f, 0.f),   // blacksmith
-				// Little-town cottage clusters around each bazaar (saved MED_House_* actors).
-				FVector(5696.f, 3221.f, 0.f), FVector(3221.f, 5696.f, 0.f), FVector(6297.f, 5024.f, 0.f),   // NE town
-				FVector(5696.f, -3221.f, 0.f), FVector(3221.f, -5696.f, 0.f), FVector(6297.f, -5024.f, 0.f), // SE town
-				FVector(-5696.f, -3221.f, 0.f), FVector(-3221.f, -5696.f, 0.f), FVector(-6297.f, -5024.f, 0.f), // SW town
-				FVector(-5696.f, 3221.f, 0.f), FVector(-3221.f, 5696.f, 0.f), FVector(-6297.f, 5024.f, 0.f)  // NW town
-			};
-			for (const FVector& Reserved : ReservedCenters)
-			{
-				if (FVector::Dist2D(FVector(X, Y, 0.f), Reserved) < 2300.f)
+				if (D == 0)
 				{
-					bNearDistrict = true;
-					break;
+					if (FMath::Abs(LY - LX) < 650.f || FMath::Abs(LY + LX) < 650.f)
+					{
+						continue; // hub road spokes
+					}
 				}
-			}
-
-			if (bNearDistrict)
-			{
-				continue;
-			}
-			if (RandomFloat() < 0.22f)
-			{
-				// Gap in the housing: plant a forest tree instead of a house.
-				if (!ForestTrees.IsEmpty() && RandomFloat() < 0.9f)
+				else
 				{
-					UStaticMesh* TreeMesh = ForestTrees[RandomInt(0, ForestTrees.Num() - 1)];
-					const FVector TreeLoc(X + Rng.FRandRange(-350.f, 350.f), Y + Rng.FRandRange(-350.f, 350.f), 0.f);
-					SpawnForestTree(World, TreeLoc, TreeMesh, Rng.FRandRange(0.f, 360.f), Rng.FRandRange(0.55f, 0.9f));
+					const FVector Local(LX, LY, 0.f);
+					const float Along = FVector::DotProduct(Local, -Out);
+					const float Side = FMath::Abs(FVector::DotProduct(Local, FVector(-Out.Y, Out.X, 0.f)));
+					if (Along > 0.f && Side < 650.f)
+					{
+						continue; // approach road
+					}
 				}
-				continue;
-			}
-
-			if (!TownHouses.IsEmpty())
-			{
-				UStaticMesh* HouseMesh = TownHouses[RandomInt(0, TownHouses.Num() - 1)];
-				const float Yaw = static_cast<float>(RandomInt(0, 3)) * 90.f;
-				SpawnMedievalHouse(World, FVector(X, Y, 0.f), HouseMesh, Yaw);
-				// Small-assets clutter by the house (barrels, sacks, pots, hay...).
-				if (!SmallProps.IsEmpty() && RandomFloat() < 0.55f)
+				const float X = Center.X + LX;
+				const float Y = Center.Y + LY;
+				if (IsReserved(X, Y))
 				{
-					UStaticMesh* PropMesh = SmallProps[RandomInt(0, SmallProps.Num() - 1)];
-					const FVector PropLoc(X + Rng.FRandRange(-480.f, 480.f), Y + Rng.FRandRange(-480.f, 480.f), 0.f);
-					SpawnForestTree(World, PropLoc, PropMesh, Rng.FRandRange(0.f, 360.f), Rng.FRandRange(0.85f, 1.25f));
+					continue;
 				}
-			}
-			else
-			{
-				const float Height = RandomInt(700, 3200);
-				const float Width = RandomInt(600, 1000);
-				const float Depth = RandomInt(600, 1000);
-				const float Shade = Rng.FRandRange(0.05f, 0.22f);
-				const FLinearColor Color = FLinearColor(Shade, Shade * Rng.FRandRange(0.95f, 1.1f), Shade * 1.15f);
-				SpawnBox(World, FVector(X, Y, Height * 0.5f), FVector(Width, Depth, Height), Color);
+				float GroundZ = 0.f;
+				if (!TerrainHeightAt(X, Y, GroundZ))
+				{
+					continue;
+				}
+				// Flat enough for a building footprint?
+				bool bFlat = true;
+				for (const FVector& Off : { FVector(500.f, 0.f, 0.f), FVector(-500.f, 0.f, 0.f), FVector(0.f, 500.f, 0.f), FVector(0.f, -500.f, 0.f) })
+				{
+					float Z = 0.f;
+					if (!TerrainHeightAt(X + Off.X, Y + Off.Y, Z) || FMath::Abs(Z - GroundZ) > 300.f)
+					{
+						bFlat = false;
+						break;
+					}
+				}
+				if (!bFlat)
+				{
+					continue;
+				}
+				if (RandomFloat() < 0.22f)
+				{
+					// Gap in the housing: plant a forest tree instead of a house.
+					if (!ForestTrees.IsEmpty() && RandomFloat() < 0.9f)
+					{
+						UStaticMesh* TreeMesh = ForestTrees[RandomInt(0, ForestTrees.Num() - 1)];
+						const FVector TreeLoc(X + Rng.FRandRange(-350.f, 350.f), Y + Rng.FRandRange(-350.f, 350.f), GroundZ);
+						SpawnForestTree(World, TreeLoc, TreeMesh, Rng.FRandRange(0.f, 360.f), Rng.FRandRange(0.55f, 0.9f));
+					}
+					continue;
+				}
+				if (!TownHouses.IsEmpty())
+				{
+					UStaticMesh* HouseMesh = TownHouses[RandomInt(0, TownHouses.Num() - 1)];
+					const float Yaw = static_cast<float>(RandomInt(0, 3)) * 90.f;
+					SpawnMedievalHouse(World, FVector(X, Y, GroundZ), HouseMesh, Yaw);
+					// Small-assets clutter by the house (barrels, sacks, pots, hay...).
+					if (!SmallProps.IsEmpty() && RandomFloat() < 0.55f)
+					{
+						UStaticMesh* PropMesh = SmallProps[RandomInt(0, SmallProps.Num() - 1)];
+						const FVector PropLoc(X + Rng.FRandRange(-480.f, 480.f), Y + Rng.FRandRange(-480.f, 480.f), GroundZ);
+						SpawnForestTree(World, PropLoc, PropMesh, Rng.FRandRange(0.f, 360.f), Rng.FRandRange(0.85f, 1.25f));
+					}
+				}
+				else
+				{
+					const float Height = RandomInt(700, 3200);
+					const float Width = RandomInt(600, 1000);
+					const float Depth = RandomInt(600, 1000);
+					const float Shade = Rng.FRandRange(0.05f, 0.22f);
+					const FLinearColor Color = FLinearColor(Shade, Shade * Rng.FRandRange(0.95f, 1.1f), Shade * 1.15f);
+					SpawnBox(World, FVector(X, Y, GroundZ + Height * 0.5f), FVector(Width, Depth, Height), Color);
+				}
 			}
 		}
 	}
@@ -1375,38 +1382,41 @@ void ADWGameMode::BuildCity()
 	// Extra forest in the outer belts of each island (trees between the towns).
 	if (!ForestTrees.IsEmpty())
 	{
-		for (int32 Attempt = 0; Attempt < 260; ++Attempt)
+		for (int32 D = 0; D < 5; ++D)
 		{
-			const float X = Rng.FRandRange(-7200.f, 7200.f);
-			const float Y = Rng.FRandRange(-7200.f, 7200.f);
-			if (!IsOnIsland(X, Y))
+			const FVector Center = DistrictCenters[D];
+			const float Extent = (D == 0) ? 3300.f : 11000.f;
+			for (int32 Attempt = 0; Attempt < 160; ++Attempt)
 			{
-				continue;
-			}
-			if (FMath::Abs(Y - X) < 800.f || FMath::Abs(Y + X) < 800.f)
-			{
-				continue;
-			}
-			bool bNearTown = FVector(X, Y, 0.f).Size2D() < 2600.f;
-			for (int32 D = 1; D < 5; ++D)
-			{
-				if (FVector::Dist2D(FVector(X, Y, 0.f), DistrictCenters[D]) < 2600.f)
+				const float LX = Rng.FRandRange(-Extent, Extent);
+				const float LY = Rng.FRandRange(-Extent, Extent);
+				if (FVector(LX, LY, 0.f).Size2D() < 2600.f)
 				{
-					bNearTown = true;
-					break;
+					continue; // keep the town clearings clear
 				}
+				if (D == 0 && (FMath::Abs(LY - LX) < 650.f || FMath::Abs(LY + LX) < 650.f))
+				{
+					continue;
+				}
+				const float X = Center.X + LX;
+				const float Y = Center.Y + LY;
+				if (IsReserved(X, Y))
+				{
+					continue;
+				}
+				float GroundZ = 0.f;
+				if (!TerrainHeightAt(X, Y, GroundZ))
+				{
+					continue;
+				}
+				UStaticMesh* TreeMesh = ForestTrees[RandomInt(0, ForestTrees.Num() - 1)];
+				SpawnForestTree(World, FVector(X, Y, GroundZ), TreeMesh, Rng.FRandRange(0.f, 360.f), Rng.FRandRange(0.7f, 1.15f));
 			}
-			if (bNearTown)
-			{
-				continue;
-			}
-			UStaticMesh* TreeMesh = ForestTrees[RandomInt(0, ForestTrees.Num() - 1)];
-			SpawnForestTree(World, FVector(X, Y, 0.f), TreeMesh, Rng.FRandRange(0.f, 360.f), Rng.FRandRange(0.7f, 1.15f));
 		}
 	}
 
-	// Open world: no boundary walls. Island edges drop to the water, and
-	// falling in returns you to the last shore (see Tick).
+	// Open world: no boundary walls and no bridges. Island edges drop to the
+	// water, and falling in returns you to the last shore (see Tick).
 
 	// Hotspots.
 	auto AddSpot = [World](EDWSpot Type, int32 Market, const FVector& Location, const FString& Label,
@@ -1425,18 +1435,18 @@ void ADWGameMode::BuildCity()
 		}
 	};
 
-	AddSpot(EDWSpot::Bank, 0, FVector(-500.f, 0.f, 0.f), TEXT("MERCHANTS GUILD"), FLinearColor(0.9f, 0.8f, 0.45f));
-	AddSpot(EDWSpot::LoanShark, 0, FVector(500.f, 0.f, 0.f), TEXT("MONEYLENDER"), FLinearColor(0.9f, 0.3f, 0.25f));
-	AddSpot(EDWSpot::Stash, 0, FVector(0.f, 500.f, 0.f), TEXT("HIDDEN CACHE"), FLinearColor(0.6f, 0.6f, 0.75f));
-	AddSpot(EDWSpot::Apartment, 0, FVector(0.f, -500.f, 0.f), TEXT("YOUR LODGINGS"), FLinearColor(0.95f, 0.78f, 0.42f));
+	AddSpot(EDWSpot::Bank, 0, FVector(-500.f, 0.f, 1330.f), TEXT("MERCHANTS GUILD"), FLinearColor(0.9f, 0.8f, 0.45f));
+	AddSpot(EDWSpot::LoanShark, 0, FVector(500.f, 0.f, 1330.f), TEXT("MONEYLENDER"), FLinearColor(0.9f, 0.3f, 0.25f));
+	AddSpot(EDWSpot::Stash, 0, FVector(0.f, 500.f, 1330.f), TEXT("HIDDEN CACHE"), FLinearColor(0.6f, 0.6f, 0.75f));
+	AddSpot(EDWSpot::Apartment, 0, FVector(0.f, -500.f, 1330.f), TEXT("YOUR LODGINGS"), FLinearColor(0.95f, 0.78f, 0.42f));
 
 	AddSpot(EDWSpot::Market, 0, DistrictCenters[1], TEXT("MARKET SQUARE BAZAAR"), DistrictColors[1]);
 	AddSpot(EDWSpot::Market, 1, DistrictCenters[2], TEXT("RIVERSIDE BAZAAR"), DistrictColors[2]);
 	AddSpot(EDWSpot::Market, 2, DistrictCenters[3], TEXT("OUTSKIRTS BAZAAR"), DistrictColors[3]);
 	AddSpot(EDWSpot::Market, 3, DistrictCenters[4], TEXT("FORGE DISTRICT BAZAAR"), DistrictColors[4]);
 
-	AddSpot(EDWSpot::Clinic, 0, DistrictCenters[3] + FVector(-500.f, -500.f, 0.f), TEXT("APOTHECARY"), FLinearColor(0.7f, 0.95f, 0.65f));
-	AddSpot(EDWSpot::Dealer, 0, DistrictCenters[2] + FVector(-500.f, 500.f, 0.f), TEXT("BLACKSMITH"), FLinearColor(0.95f, 0.55f, 0.2f));
+	AddSpot(EDWSpot::Clinic, 0, DistrictCenters[3] + FVector(-1207.f, -1207.f, 6.f), TEXT("APOTHECARY"), FLinearColor(0.7f, 0.95f, 0.65f));
+	AddSpot(EDWSpot::Dealer, 0, DistrictCenters[2] + FVector(207.f, -207.f, 2.f), TEXT("BLACKSMITH"), FLinearColor(0.95f, 0.55f, 0.2f));
 
 	// Town NPCs: CR-pack characters (Manny skeleton) that wander near home and
 	// can be talked to (E). Each has a name, a short story and a gameplay hint.
@@ -1461,73 +1471,73 @@ void ADWGameMode::BuildCity()
 
 	AddNpc(TEXT("CHAR_CR_GrianGuild"), TEXT("Brother Anselm"), TEXT("Guild Guard"),
 		TEXT("/Game/CR/LQ/CharacterModular/Modular_012_Grian01/Mesh/SKM_Grian01_1.SKM_Grian01_1"),
-		FVector(-800.f, 550.f, 0.f), -35.f, 500.f,
+		FVector(-800.f, 550.f, 1330.f), -35.f, 500.f,
 		{ TEXT("Easy there. The Guild counts its coin twice and its guards once — I am the once."),
 		  TEXT("I carried a spear at the eastern tolls for twenty years. Now I watch ledgers instead."),
 		  TEXT("Hint: the Guild pays interest on deposits. Money under your mattress earns nothing.") });
 	AddNpc(TEXT("CHAR_CR_GrianForge"), TEXT("Sera Quinn"), TEXT("Forge Guard"),
 		TEXT("/Game/CR/LQ/CharacterModular/Modular_012_Grian02/Mesh/SKM_Grian02_1.SKM_Grian02_1"),
-		FVector(4700.f, -3950.f, 0.f), -165.f, 500.f,
+		FVector(32100.f, -31350.f, 1319.f), -165.f, 500.f,
 		{ TEXT("Mind the sparks, traveler. This forge runs day and night."),
 		  TEXT("My brother was lost at the old crossing. I keep watch so nobody else has to swim for the smithy."),
 		  TEXT("Hint: a good blade doubles your odds in a fight. Tomaz the smith will see to that.") });
 	AddNpc(TEXT("CHAR_CR_GrianSmith"), TEXT("Tomaz Brakk"), TEXT("Blacksmith"),
 		TEXT("/Game/CR/LQ/CharacterModular/Modular_012_Grian03/Mesh/SKM_Grian03_1.SKM_Grian03_1"),
-		FVector(4320.f, -4320.f, 0.f), 135.f, 350.f,
+		FVector(31720.f, -31720.f, 1318.f), 135.f, 350.f,
 		{ TEXT("Oi. Mind the coals. State your business."),
 		  TEXT("Thirty years at this anvil. Every blade in the Forge District started as my scrap iron."),
 		  TEXT("Hint: my blades cost 2500. Cheaper than a doctor, most days.") });
 	AddNpc(TEXT("CHAR_CR_BergsTavern"), TEXT("Wren"), TEXT("Travelling Bard"),
 		TEXT("/Game/CR/LQ/CharacterModular/Modular_001_Bergs01/Mesh/SKM_Bergs01_1.SKM_Bergs01_1"),
-		FVector(-450.f, -1050.f, 0.f), 50.f, 600.f,
+		FVector(-450.f, -1050.f, 1330.f), 50.f, 600.f,
 		{ TEXT("A coin for a song? No? Then a song for free — I like you."),
 		  TEXT("I walk all five islands collecting stories. The ferryman story is my favorite... ask Fenner."),
 		  TEXT("Hint: sleep at your lodgings patches you up better than a tavern bench.") });
 	AddNpc(TEXT("CHAR_CR_BergsOldTown"), TEXT("Old Fenner"), TEXT("Ferryman"),
 		TEXT("/Game/CR/LQ/CharacterModular/Modular_001_Bergs02/Mesh/SKM_Bergs02_1.SKM_Bergs02_1"),
-		FVector(1150.f, -250.f, 0.f), 168.f, 600.f,
+		FVector(1150.f, -250.f, 1330.f), 168.f, 600.f,
 		{ TEXT("Careful on the wet stones. Bridges are slippery when the mist comes in."),
 		  TEXT("I have poled this channel forty years, before the bridges. Still keep the pole, just in case."),
 		  TEXT("Hint: if you fall in the shallows you will wade back to shore — dripping, but alive.") });
 	AddNpc(TEXT("CHAR_CR_SuitMoneyA"), TEXT("Madam Voss"), TEXT("Moneylender"),
 		TEXT("/Game/CR/LQ/CharacterModular/Modular_005_Suit01/Mesh/SKM_Suit01_1.SKM_Suit01_1"),
-		FVector(-680.f, 0.f, 0.f), 0.f, 300.f,
+		FVector(-680.f, 0.f, 1330.f), 0.f, 300.f,
 		{ TEXT("Ah. My favorite debtor. Do sit down — no, stand. Standing debtors pay faster."),
 		  TEXT("I took over my father's ledger at sixteen. Every name in this book owes me something, Fenner included."),
 		  TEXT("Hint: interest compounds daily against you. Sell something in a far bazaar and pay me sooner.") });
 	AddNpc(TEXT("CHAR_CR_SuitMoneyB"), TEXT("Little Pip"), TEXT("Moneylender's Clerk"),
 		TEXT("/Game/CR/LQ/CharacterModular/Modular_005_Suit02/Mesh/SKM_Suit02_1.SKM_Suit02_1"),
-		FVector(680.f, 0.f, 0.f), -180.f, 300.f,
+		FVector(680.f, 0.f, 1330.f), -180.f, 300.f,
 		{ TEXT("M-Madam Voss keeps the book. I keep the abacus. I am not allowed to lend you money. Or sweets."),
 		  TEXT("I count so fast the beads smoke. Last week I counted to nine thousand before lunch."),
 		  TEXT("Hint: the Guild vault is across the square. Pip thinks your savings will be safe there.") });
 	AddNpc(TEXT("CHAR_CR_BergsMarketNE"), TEXT("Saffron Yusuf"), TEXT("Spice Merchant"),
 		TEXT("/Game/CR/LQ/CharacterModular/Modular_001_Bergs03/Mesh/SKM_Bergs03_1.SKM_Bergs03_1"),
-		FVector(4860.f, 4860.f, 0.f), -135.f, 700.f,
+		FVector(32260.f, 32260.f, 1324.f), -135.f, 700.f,
 		{ TEXT("Welcome, welcome! Saffron, pepper, river salt — smells like money, no?"),
 		  TEXT("My grandfather built this stall from a ship's mast. It has survived three storms and one marriage."),
 		  TEXT("Hint: bazaar prices swing hard between districts. Buy cheap here, sell dear at Riverside.") });
 	AddNpc(TEXT("CHAR_CR_BergsMarketSE"), TEXT("Marta Gull"), TEXT("Fisherwife"),
 		TEXT("/Game/CR/LQ/CharacterModular/Modular_001_Bergs04/Mesh/SKM_Bergs04_1.SKM_Bergs04_1"),
-		FVector(4860.f, -4860.f, 0.f), 135.f, 700.f,
+		FVector(32260.f, -32260.f, 1324.f), 135.f, 700.f,
 		{ TEXT("Mind the fish crates, love. Fresh this morning, mostly."),
 		  TEXT("My husband rows the dawn run. I sell his catch and his excuses."),
 		  TEXT("Hint: Riverside stock runs cheap some days. The bazaar board never lies — people do.") });
 	AddNpc(TEXT("CHAR_CR_BergsMarketSW"), TEXT("Hob Bramble"), TEXT("Farmer"),
 		TEXT("/Game/CR/LQ/CharacterModular/Modular_001_Bergs05/Mesh/SKM_Bergs05_1.SKM_Bergs05_1"),
-		FVector(-4860.f, -4860.f, 0.f), 45.f, 700.f,
+		FVector(-32260.f, -32260.f, 1324.f), 45.f, 700.f,
 		{ TEXT("Eh? Oh, a customer. Sorry, was counting cabbages."),
 		  TEXT("Forty acres out past the treeline, all mud and stubborn. Best mud in the five islands."),
 		  TEXT("Hint: Outskirts stock is cheap when the harvest comes in. Watch for the rumours.") });
 	AddNpc(TEXT("CHAR_CR_BergsMarketNW"), TEXT("Cola Ferreira"), TEXT("Coal Seller"),
 		TEXT("/Game/CR/LQ/CharacterModular/Modular_001_Bergs06/Mesh/SKM_Bergs06_1.SKM_Bergs06_1"),
-		FVector(-4860.f, 4860.f, 0.f), -45.f, 700.f,
+		FVector(-32260.f, 32260.f, 1324.f), -45.f, 700.f,
 		{ TEXT("Black gold, friend! The Forge District runs on my coal. And my cousin's coal. Mostly mine."),
 		  TEXT("I dig where my father dug, one seam further in. The mountain gives, eventually."),
 		  TEXT("Hint: the Forge District bazaar moves with the smithies. Busy forge, busy prices.") });
 	AddNpc(TEXT("CHAR_CR_SuitApothecary"), TEXT("Sister Wrenna"), TEXT("Apothecary"),
 		TEXT("/Game/CR/LQ/CharacterModular/Modular_005_Suit03/Mesh/SKM_Suit03_1.SKM_Suit03_1"),
-		FVector(-5320.f, -5320.f, 0.f), 45.f, 400.f,
+		FVector(-32720.f, -32720.f, 1332.f), 45.f, 400.f,
 		{ TEXT("Blessings, traveler. Mind the jars — the blue one bites."),
 		  TEXT("I trained at the hill abbey, healing pilgrims with poultice and prayer. Mostly poultice."),
 		  TEXT("Hint: I patch wounds for 150 a point. Cheaper than a funeral, and you keep the hat.") });
@@ -1680,7 +1690,7 @@ void ADWGameMode::SmokeStageThree()
 	PC->CloseScreen();
 
 	// Exercise the real district-crossing path: move to Downtown and let Tick notice.
-	PC->GetPawn()->SetActorLocation(FVector(3400.f, 3400.f, 150.f));
+	PC->GetPawn()->SetActorLocation(FVector(32000.f, 32000.f, 1500.f));
 	UE_LOG(LogTemp, Display, TEXT("[DW] SMOKE 3: closed screen=%d, moved pawn to %s"),
 		(int32)PC->Screen, *PC->GetPawn()->GetActorLocation().ToString());
 
@@ -1722,7 +1732,7 @@ AActor* ADWGameMode::ChoosePlayerStart_Implementation(AController* Player)
 		if (UWorld* World = GetWorld())
 		{
 			Start = World->SpawnActor<APlayerStart>(APlayerStart::StaticClass(),
-				FVector(0.f, -1000.f, 200.f), FRotator(0.f, 90.f, 0.f));
+				FVector(0.f, -1000.f, 1530.f), FRotator(0.f, 90.f, 0.f));
 		}
 	}
 	return Start;

@@ -157,4 +157,17 @@ void ADWNpc::Tick(float DeltaSeconds)
 	const FVector Dir = ToTarget.GetSafeNormal2D();
 	FaceTowards(WanderTarget, DeltaSeconds);
 	SetActorLocation(Loc + Dir * FMath::Min(WalkSpeed * DeltaSeconds, Dist), false);
+
+	// Follow terrain height so walkers stay grounded on the island slopes.
+	if (UWorld* World = GetWorld())
+	{
+		const FVector Now = GetActorLocation();
+		FHitResult GroundHit;
+		const FCollisionQueryParams Params(FName(TEXT("NpcGround")), false, this);
+		if (World->LineTraceSingleByChannel(GroundHit, Now + FVector(0.f, 0.f, 500.f),
+			Now + FVector(0.f, 0.f, -500.f), ECC_Visibility, Params))
+		{
+			SetActorLocation(FVector(Now.X, Now.Y, GroundHit.ImpactPoint.Z), false);
+		}
+	}
 }

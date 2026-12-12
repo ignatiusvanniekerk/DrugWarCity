@@ -43,7 +43,7 @@ public:
 	UPROPERTY(VisibleAnywhere) FString CurrentDistrict = TEXT("Old Town");
 	UPROPERTY(VisibleAnywhere) int32 CurrentDistrictIndex = 0;
 	// Last on-land pawn position; falling into the water puts you back here.
-	UPROPERTY() FVector LastSafeGroundLocation = FVector(0.f, -1000.f, 150.f);
+	UPROPERTY() FVector LastSafeGroundLocation = FVector(0.f, -1000.f, 1530.f);
 
 	// ------------------------------------------------------------------ static data
 	UPROPERTY() TArray<FGoodDef> Goods;
