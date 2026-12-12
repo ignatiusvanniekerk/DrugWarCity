@@ -35,10 +35,18 @@ public:
 	UPROPERTY(EditAnywhere) float WanderRadius = 700.f;
 	UPROPERTY(EditAnywhere) float WalkSpeed = 110.f;
 
+	// Arrival-event delivery: when the game mode assigns a district-entry
+	// event to this NPC, it hurries after the player and waits to be talked
+	// to (see ADWGameMode::TryDeliverPendingEvent).
+	void SeekPlayer();
+	void StopSeeking();
+	bool IsSeekingPlayer() const { return bSeekingPlayer; }
+
 protected:
 	void PickNewTarget();
 	void SetWalkingAnim(bool bWalking);
 	void FaceTowards(const FVector& TargetLocation, float DeltaSeconds);
+	void SnapToGround();
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USkeletalMeshComponent> Body;
 
@@ -49,4 +57,5 @@ protected:
 	FVector WanderTarget = FVector::ZeroVector;
 	float IdleTimer = 0.f;
 	bool bWalking = false;
+	bool bSeekingPlayer = false;
 };

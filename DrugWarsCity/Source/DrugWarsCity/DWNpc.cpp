@@ -95,6 +95,41 @@ void ADWNpc::PickNewTarget()
 	SetWalkingAnim(true);
 }
 
+void ADWNpc::SeekPlayer()
+{
+	bSeekingPlayer = true;
+}
+
+void ADWNpc::StopSeeking()
+{
+	if (!bSeekingPlayer)
+	{
+		return;
+	}
+	bSeekingPlayer = false;
+	WanderTarget = HomeLocation;
+	if (bWalking)
+	{
+		SetWalkingAnim(false);
+	}
+	IdleTimer = 1.f;
+}
+
+void ADWNpc::SnapToGround()
+{
+	if (UWorld* World = GetWorld())
+	{
+		const FVector Now = GetActorLocation();
+		FHitResult GroundHit;
+		const FCollisionQueryParams Params(FName(TEXT("NpcGround")), false, this);
+		if (World->LineTraceSingleByChannel(GroundHit, Now + FVector(0.f, 0.f, 500.f),
+			Now + FVector(0.f, 0.f, -500.f), ECC_Visibility, Params))
+		{
+			SetActorLocation(FVector(Now.X, Now.Y, GroundHit.ImpactPoint.Z), false);
+		}
+	}
+}
+
 void ADWNpc::FaceTowards(const FVector& TargetLocation, float DeltaSeconds)
 {
 	const FVector ToTarget = TargetLocation - GetActorLocation();
@@ -134,6 +169,39 @@ void ADWNpc::Tick(float DeltaSeconds)
 		return;
 	}
 
+	// Carrying an arrival event: hurry after the player, then wait to be
+	// talked to (talking delivers the event; see ADWGameMode).
+	if (bSeekingPlayer)
+	{
+		APawn* PlayerPawn = PC ? PC->GetPawn() : nullptr;
+		if (!PlayerPawn)
+		{
+			StopSeeking();
+			return;
+		}
+		const FVector PlayerLoc = PlayerPawn->GetActorLocation();
+		const FVector Loc = GetActorLocation();
+		const float Dist = FVector::Dist2D(Loc, PlayerLoc);
+		if (Dist < 260.f)
+		{
+			if (bWalking)
+			{
+				SetWalkingAnim(false);
+			}
+			FaceTowards(PlayerLoc, DeltaSeconds);
+			return;
+		}
+		if (!bWalking)
+		{
+			SetWalkingAnim(true);
+		}
+		FaceTowards(PlayerLoc, DeltaSeconds);
+		const FVector Dir = (PlayerLoc - Loc).GetSafeNormal2D();
+		SetActorLocation(Loc + Dir * FMath::Min(300.f * DeltaSeconds, Dist), false);
+		SnapToGround();
+		return;
+	}
+
 	if (!bWalking)
 	{
 		IdleTimer -= DeltaSeconds;
@@ -159,15 +227,5 @@ void ADWNpc::Tick(float DeltaSeconds)
 	SetActorLocation(Loc + Dir * FMath::Min(WalkSpeed * DeltaSeconds, Dist), false);
 
 	// Follow terrain height so walkers stay grounded on the island slopes.
-	if (UWorld* World = GetWorld())
-	{
-		const FVector Now = GetActorLocation();
-		FHitResult GroundHit;
-		const FCollisionQueryParams Params(FName(TEXT("NpcGround")), false, this);
-		if (World->LineTraceSingleByChannel(GroundHit, Now + FVector(0.f, 0.f, 500.f),
-			Now + FVector(0.f, 0.f, -500.f), ECC_Visibility, Params))
-		{
-			SetActorLocation(FVector(Now.X, Now.Y, GroundHit.ImpactPoint.Z), false);
-		}
-	}
+	SnapToGround();
 }

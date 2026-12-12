@@ -136,6 +136,17 @@ void ADWPlayerController::OpenTalk(ADWNpc* Npc)
 	{
 		return;
 	}
+
+	// If this NPC is carrying a district-arrival event, talking to them
+	// plays the event instead of the usual chat.
+	if (ADWGameMode* GM = GetGameMode())
+	{
+		if (GM->TryDeliverPendingEvent(Npc))
+		{
+			return;
+		}
+	}
+
 	TalkTarget = Npc;
 	TalkLineIndex = 0;
 	SetScreen(EDWScreen::Talk);

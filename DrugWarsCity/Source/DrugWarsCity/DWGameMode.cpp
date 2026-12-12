@@ -809,6 +809,14 @@ void ADWGameMode::EnterDistrict(int32 DistrictIndex)
 		return;
 	}
 
+	// Abandon any undelivered NPC-carried event from the previous area.
+	if (EventNpc)
+	{
+		EventNpc->StopSeeking();
+		EventNpc = nullptr;
+		PendingEvent = 0;
+	}
+
 	CurrentDistrictIndex = DistrictIndex;
 	CurrentDistrict = DistrictNames[DistrictIndex].ToString();
 
@@ -981,11 +989,92 @@ void ADWGameMode::RollEvent()
 	}
 	}
 
-	PC->BeginEvent(Title, Body, Options);
+	// Deliver through an NPC when one is handy: the nearest townsperson on
+	// this island seeks the player out, and talking to them plays the event
+	// (see TryDeliverPendingEvent). Falls back to showing it directly.
+	StoredEventTitle = Title;
+	StoredEventBody = Body;
+	StoredEventOptions = Options;
+	EventNpc = FindEventNpc(PC->GetPawn() ? PC->GetPawn()->GetActorLocation() : FVector::ZeroVector);
+	if (EventNpc)
+	{
+		EventNpc->SeekPlayer();
+		PC->ShowToast(FString::Printf(TEXT("%s hurries after you — they want a word."),
+			*EventNpc->DisplayName), 5.f);
+		UE_LOG(LogTemp, Display, TEXT("[DW] Event %d assigned to NPC %s in %s"), Type,
+			*EventNpc->DisplayName, *CurrentDistrict);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Display, TEXT("[DW] Event %d: no NPC near, showing directly"), Type);
+		PC->BeginEvent(Title, Body, Options);
+	}
+}
+
+ADWNpc* ADWGameMode::FindEventNpc(const FVector& PlayerLoc)
+{
+	ADWNpc* Best = nullptr;
+	float BestDist2 = 4000.f * 4000.f;
+	for (TActorIterator<ADWNpc> It(GetWorld()); It; ++It)
+	{
+		ADWNpc* Npc = *It;
+		const FVector Loc = Npc->GetActorLocation();
+
+		// Same island only: NPC and player must share the nearest centre,
+		// so the NPC can actually walk to the player over land.
+		int32 NpcIdx = 0;
+		float NpcBest = BIG_NUMBER;
+		for (int32 D = 0; D < 5; ++D)
+		{
+			const float D2 = FVector::DistSquared2D(Loc, DistrictCenters[D]);
+			if (D2 < NpcBest)
+			{
+				NpcBest = D2;
+				NpcIdx = D;
+			}
+		}
+		if (NpcIdx != CurrentDistrictIndex)
+		{
+			continue;
+		}
+
+		const float Dist2 = FVector::DistSquared2D(Loc, PlayerLoc);
+		if (Dist2 < BestDist2)
+		{
+			BestDist2 = Dist2;
+			Best = Npc;
+		}
+	}
+	return Best;
+}
+
+bool ADWGameMode::TryDeliverPendingEvent(ADWNpc* Npc)
+{
+	if (!Npc || PendingEvent == 0 || EventNpc.Get() != Npc)
+	{
+		return false;
+	}
+	ADWPlayerController* PC = GetDWPlayerController();
+	if (!PC)
+	{
+		return false;
+	}
+
+	const FString Body = FString::Printf(TEXT("%s hurries over and blocks your path. "), *Npc->DisplayName)
+		+ StoredEventBody.ToString();
+	Npc->StopSeeking();
+	EventNpc = nullptr;
+	PC->BeginEvent(StoredEventTitle, FText::FromString(Body), StoredEventOptions);
+	return true;
 }
 
 void ADWGameMode::ResolveEvent(int32 Choice)
 {
+	if (EventNpc)
+	{
+		EventNpc->StopSeeking();
+		EventNpc = nullptr;
+	}
 	if (Choice == -1 || PendingEvent == 0)
 	{
 		PendingEvent = 0;
@@ -1708,6 +1797,31 @@ void ADWGameMode::SmokeStageFour()
 
 	UE_LOG(LogTemp, Display, TEXT("[DW] SMOKE 4: day=%d district=%s idx=%d screen=%d heat=%d debt=%d"),
 		Day, *CurrentDistrict, CurrentDistrictIndex, (int32)PC->Screen, Heat, Debt);
+
+	// Deterministic coverage: if the district-entry roll missed, force one
+	// event through the same RollEvent path the game uses.
+	if (PendingEvent == 0 && PC->Screen != EDWScreen::Event)
+	{
+		RollEvent();
+	}
+
+	// NPC-delivered arrival event: if one is pending with an NPC, talk to
+	// them (deliver it) and resolve the first choice through the new path.
+	if (PC->Screen != EDWScreen::Event && PendingEvent != 0 && EventNpc)
+	{
+		const FString NpcName = EventNpc->DisplayName;
+		const bool bDelivered = TryDeliverPendingEvent(EventNpc.Get());
+		UE_LOG(LogTemp, Display, TEXT("[DW] SMOKE npc-event: delivered=%d npc=%s screen=%d"),
+			bDelivered ? 1 : 0, *NpcName, (int32)PC->Screen);
+		if (PC->Screen == EDWScreen::Event)
+		{
+			FScreenshotRequest::RequestScreenshot(true, false);
+			ResolveEvent(1);
+			UE_LOG(LogTemp, Display, TEXT("[DW] SMOKE npc-event resolved: pending=%d cash=%d"),
+				PendingEvent, Cash);
+			PC->CloseScreen();
+		}
+	}
 
 	if (PC->Screen == EDWScreen::Event)
 	{

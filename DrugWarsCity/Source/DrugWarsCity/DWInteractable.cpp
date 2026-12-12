@@ -1,4 +1,5 @@
 #include "DWInteractable.h"
+#include "DWNpc.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
@@ -108,6 +109,10 @@ FText ADWInteractable::GetPromptText() const
 	case EDWSpot::Apartment:
 		return FText::FromString(TEXT("Return to your lodgings"));
 	case EDWSpot::Talk:
+		if (TalkNpc && TalkNpc->IsSeekingPlayer())
+		{
+			return FText::FromString(FString::Printf(TEXT("Talk to %s — they want a word"), *LabelText.ToString()));
+		}
 		return FText::FromString(FString::Printf(TEXT("Talk to %s"), *LabelText.ToString()));
 	}
 	return FText::FromString(TEXT("Interact"));

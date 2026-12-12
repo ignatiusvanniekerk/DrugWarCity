@@ -7,6 +7,7 @@
 
 class ADWPlayerController;
 class ADWInteractable;
+class ADWNpc;
 
 /**
  * Owns the entire run: time, market prices, money, inventory, heat, events.
@@ -58,6 +59,14 @@ public:
 	UPROPERTY() int32 EventPrice = 0;
 	UPROPERTY() int32 EventMarket = 0;
 
+	// Arrival events are delivered by an NPC when one is handy: RollEvent
+	// stores the event here and the NPC seeks the player out; talking to
+	// that NPC plays it (TryDeliverPendingEvent). Null = show directly.
+	UPROPERTY(VisibleAnywhere) TObjectPtr<ADWNpc> EventNpc;
+	UPROPERTY() FText StoredEventTitle;
+	UPROPERTY() FText StoredEventBody;
+	UPROPERTY() TArray<FDWEventOption> StoredEventOptions;
+
 	// ------------------------------------------------------------------ queries
 	int32 GetPrice(int32 MarketIdx, int32 GoodIdx) const;
 	int32 GetUsedCapacity() const;
@@ -87,6 +96,10 @@ public:
 	void AdvanceDay(const FString& Reason);
 	void EnterDistrict(int32 DistrictIndex);
 	void ResolveEvent(int32 Choice);
+	// If Npc is carrying a pending arrival event, play it now (called from
+	// the player controller when the player talks to that NPC). Returns
+	// true when the event screen was opened instead of normal talk.
+	bool TryDeliverPendingEvent(ADWNpc* Npc);
 	void FinishRun(const FString& Reason);
 	void RestartRun();
 
@@ -106,6 +119,7 @@ protected:
 	void ApplyInterest();
 	void MaybeTriggerEvent();
 	void RollEvent();
+	ADWNpc* FindEventNpc(const FVector& PlayerLoc);
 	int32 RandomInt(int32 Min, int32 Max) const;
 	float RandomFloat() const;
 
