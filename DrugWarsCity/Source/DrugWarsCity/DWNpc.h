@@ -44,7 +44,9 @@ public:
 
 protected:
 	void PickNewTarget();
+	bool IsWalkableTarget(const FVector& Target) const;
 	void SetWalkingAnim(bool bWalking);
+	void ApplyWalkAnimRate();
 	void FaceTowards(const FVector& TargetLocation, float DeltaSeconds);
 	void SnapToGround();
 
@@ -58,4 +60,8 @@ protected:
 	float IdleTimer = 0.f;
 	bool bWalking = false;
 	bool bSeekingPlayer = false;
+	// Smoothed ground speed (cm/s): actual movement eases toward the desired
+	// speed so starts, stops and arrivals look natural, and the walk-cycle
+	// playback rate tracks it to avoid foot-slide.
+	float CurrentSpeed = 0.f;
 };

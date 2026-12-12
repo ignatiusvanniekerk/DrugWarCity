@@ -2,6 +2,7 @@
 
 #include "DWInteractable.h"
 #include "DWPlayerController.h"
+#include "Animation/AnimSingleNodeInstance.h"
 #include "DWTypes.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -85,14 +86,71 @@ void ADWNpc::SetWalkingAnim(bool bWalkingNow)
 		Body->PlayAnimation(Anim, true);
 	}
 	bWalking = bWalkingNow;
+	if (bWalking)
+	{
+		ApplyWalkAnimRate();
+	}
+}
+
+void ADWNpc::ApplyWalkAnimRate()
+{
+	// The walk cycle is in-place: match its playback rate to the smoothed
+	// ground speed so feet plant instead of sliding.
+	if (UAnimSingleNodeInstance* Single = Cast<UAnimSingleNodeInstance>(Body->GetAnimInstance()))
+	{
+		const float Rate = FMath::Clamp(CurrentSpeed / FMath::Max(WalkSpeed, 1.f), 0.55f, 2.2f);
+		Single->SetPlayRate(Rate);
+	}
+}
+
+bool ADWNpc::IsWalkableTarget(const FVector& Target) const
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+	FHitResult Hit;
+	const FCollisionQueryParams Params(FName(TEXT("NpcTarget")), false, nullptr);
+	const FVector Start(Target.X, Target.Y, HomeLocation.Z + 1000.f);
+	const FVector End(Target.X, Target.Y, HomeLocation.Z - 1000.f);
+	if (!World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params))
+	{
+		return false;
+	}
+	// Terrain only (landscape / island meshes) — never a rooftop or prop.
+	const FString Label = Hit.GetActor() ? Hit.GetActor()->GetActorLabel() : TEXT("");
+	if (!Label.StartsWith(TEXT("Island")) && Label != TEXT("Landscape"))
+	{
+		return false;
+	}
+	const float GroundZ = Hit.ImpactPoint.Z;
+	if (GroundZ < 200.f)
+	{
+		return false; // in the sea
+	}
+	return FMath::Abs(GroundZ - HomeLocation.Z) <= 600.f;
 }
 
 void ADWNpc::PickNewTarget()
 {
-	const float Angle = FMath::DegreesToRadians(FMath::FRandRange(0.f, 360.f));
-	const float Dist = FMath::FRandRange(120.f, WanderRadius);
-	WanderTarget = HomeLocation + FVector(FMath::Cos(Angle) * Dist, FMath::Sin(Angle) * Dist, 0.f);
-	SetWalkingAnim(true);
+	// Try a few nearby strolls and keep the first that lands on open ground
+	// (not inside a building, not in the water, not down a cliff).
+	for (int32 Attempt = 0; Attempt < 8; ++Attempt)
+	{
+		const float Angle = FMath::DegreesToRadians(FMath::FRandRange(0.f, 360.f));
+		// Bias toward shorter, nearer strolls.
+		const float Dist = 150.f + (WanderRadius - 150.f) * FMath::Pow(FMath::FRand(), 1.3f);
+		const FVector Candidate = HomeLocation + FVector(FMath::Cos(Angle) * Dist, FMath::Sin(Angle) * Dist, 0.f);
+		if (IsWalkableTarget(Candidate))
+		{
+			WanderTarget = Candidate;
+			SetWalkingAnim(true);
+			return;
+		}
+	}
+	// Nowhere walkable nearby right now: stay put and try again shortly.
+	IdleTimer = FMath::FRandRange(2.f, 4.f);
 }
 
 void ADWNpc::SeekPlayer()
@@ -107,6 +165,7 @@ void ADWNpc::StopSeeking()
 		return;
 	}
 	bSeekingPlayer = false;
+	CurrentSpeed = 0.f;
 	WanderTarget = HomeLocation;
 	if (bWalking)
 	{
@@ -152,6 +211,7 @@ void ADWNpc::Tick(float DeltaSeconds)
 		// Talking: stand still and face the player.
 		if (bWalking)
 		{
+			CurrentSpeed = 0.f;
 			SetWalkingAnim(false);
 		}
 		if (APawn* PlayerPawn = PC->GetPawn())
@@ -164,6 +224,7 @@ void ADWNpc::Tick(float DeltaSeconds)
 	{
 		if (bWalking)
 		{
+			CurrentSpeed = 0.f;
 			SetWalkingAnim(false);
 		}
 		return;
@@ -186,6 +247,7 @@ void ADWNpc::Tick(float DeltaSeconds)
 		{
 			if (bWalking)
 			{
+				CurrentSpeed = 0.f;
 				SetWalkingAnim(false);
 			}
 			FaceTowards(PlayerLoc, DeltaSeconds);
@@ -195,10 +257,14 @@ void ADWNpc::Tick(float DeltaSeconds)
 		{
 			SetWalkingAnim(true);
 		}
+		// Hurry, but ease in/out instead of teleport-stepping at full speed.
+		const float DesiredSpeed = 300.f * FMath::Clamp(Dist / 500.f, 0.3f, 1.f);
+		CurrentSpeed = FMath::FInterpTo(CurrentSpeed, DesiredSpeed, DeltaSeconds, 4.f);
 		FaceTowards(PlayerLoc, DeltaSeconds);
 		const FVector Dir = (PlayerLoc - Loc).GetSafeNormal2D();
-		SetActorLocation(Loc + Dir * FMath::Min(300.f * DeltaSeconds, Dist), false);
+		SetActorLocation(Loc + Dir * FMath::Min(CurrentSpeed * DeltaSeconds, Dist), false);
 		SnapToGround();
+		ApplyWalkAnimRate();
 		return;
 	}
 
@@ -215,17 +281,23 @@ void ADWNpc::Tick(float DeltaSeconds)
 	const FVector Loc = GetActorLocation();
 	const FVector ToTarget = WanderTarget - Loc;
 	const float Dist = ToTarget.Size2D();
-	if (Dist < 60.f)
+	if (Dist < 70.f)
 	{
+		CurrentSpeed = 0.f;
 		SetWalkingAnim(false);
-		IdleTimer = FMath::FRandRange(2.f, 5.f);
+		IdleTimer = FMath::FRandRange(2.5f, 6.5f);
 		return;
 	}
 
+	// Normal stroll: ease up to walking pace, ease down into the arrival,
+	// and keep the stride cadence matched to the smoothed speed.
+	const float DesiredSpeed = WalkSpeed * FMath::Clamp(Dist / 350.f, 0.25f, 1.f);
+	CurrentSpeed = FMath::FInterpTo(CurrentSpeed, DesiredSpeed, DeltaSeconds, 3.5f);
 	const FVector Dir = ToTarget.GetSafeNormal2D();
 	FaceTowards(WanderTarget, DeltaSeconds);
-	SetActorLocation(Loc + Dir * FMath::Min(WalkSpeed * DeltaSeconds, Dist), false);
+	SetActorLocation(Loc + Dir * FMath::Min(CurrentSpeed * DeltaSeconds, Dist), false);
 
 	// Follow terrain height so walkers stay grounded on the island slopes.
 	SnapToGround();
+	ApplyWalkAnimRate();
 }
