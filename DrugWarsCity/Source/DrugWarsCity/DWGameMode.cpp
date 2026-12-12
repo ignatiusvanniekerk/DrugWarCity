@@ -1533,43 +1533,77 @@ void ADWGameMode::BuildCity()
 		  TEXT("Hint: I patch wounds for 150 a point. Cheaper than a funeral, and you keep the hat.") });
 	UE_LOG(LogTemp, Display, TEXT("[DW] BuildCity: npcs=%d"), NpcCount);
 
-	// Lighting / atmosphere — bright midday sun + sky fill so buildings are not in gloom.
-	if (ADirectionalLight* Sun = World->SpawnActor<ADirectionalLight>(
-		FVector(0.f, 0.f, 3000.f), FRotator(-52.f, 35.f, 0.f)))
+	// Lighting / atmosphere — the map ships a saved daytime rig (Scripts\setup_lighting.py:
+	// SUN_*, SKY_*, FOG_*, SUN_PostProcess). Only create what is missing so Play does
+	// not double-light the level (an empty map still gets a full sun).
+	bool bHasSun = false;
+	bool bHasSkyLight = false;
+	bool bHasSkyAtmo = false;
+	bool bHasFog = false;
+	for (TActorIterator<ADirectionalLight> It(World); It; ++It) { bHasSun = true; break; }
+	for (TActorIterator<ASkyLight> It(World); It; ++It) { bHasSkyLight = true; break; }
+	for (TActorIterator<ASkyAtmosphere> It(World); It; ++It) { bHasSkyAtmo = true; break; }
+	for (TActorIterator<AExponentialHeightFog> It(World); It; ++It) { bHasFog = true; break; }
+
+	if (!bHasSun)
 	{
-		if (UDirectionalLightComponent* LightComp = Cast<UDirectionalLightComponent>(Sun->GetLightComponent()))
+		const FTransform SunXf(FRotator(-48.f, 25.f, 0.f), FVector(0.f, 0.f, 3000.f));
+		if (ADirectionalLight* Sun = World->SpawnActorDeferred<ADirectionalLight>(
+			ADirectionalLight::StaticClass(), SunXf))
 		{
-			LightComp->SetAtmosphereSunLight(true);
-			LightComp->SetIntensity(5.f);
-			LightComp->SetLightColor(FLinearColor(1.f, 0.92f, 0.78f));
+			if (UDirectionalLightComponent* LightComp = Cast<UDirectionalLightComponent>(Sun->GetLightComponent()))
+			{
+				LightComp->SetMobility(EComponentMobility::Movable);
+				LightComp->SetAtmosphereSunLight(true);
+				LightComp->SetIntensity(10.f);
+				LightComp->SetLightColor(FLinearColor(1.f, 0.96f, 0.9f));
+			}
+			UGameplayStatics::FinishSpawningActor(Sun, SunXf);
+		}
+		// Soft fill from the opposite side, no shadows, so shaded facades stay readable.
+		const FTransform FillXf(FRotator(-55.f, -135.f, 0.f), FVector(0.f, 0.f, 3000.f));
+		if (ADirectionalLight* Fill = World->SpawnActorDeferred<ADirectionalLight>(
+			ADirectionalLight::StaticClass(), FillXf))
+		{
+			if (UDirectionalLightComponent* FillComp = Cast<UDirectionalLightComponent>(Fill->GetLightComponent()))
+			{
+				FillComp->SetMobility(EComponentMobility::Movable);
+				FillComp->SetIntensity(1.5f);
+				FillComp->SetCastShadows(false);
+				FillComp->SetLightColor(FLinearColor(0.75f, 0.82f, 1.f));
+			}
+			UGameplayStatics::FinishSpawningActor(Fill, FillXf);
 		}
 	}
-	// Soft fill from the opposite side, no shadows, so shaded facades stay readable.
-	if (ADirectionalLight* Fill = World->SpawnActor<ADirectionalLight>(
-		FVector(0.f, 0.f, 3000.f), FRotator(-55.f, -135.f, 0.f)))
+	if (!bHasSkyAtmo)
 	{
-		if (UDirectionalLightComponent* FillComp = Cast<UDirectionalLightComponent>(Fill->GetLightComponent()))
+		World->SpawnActor<ASkyAtmosphere>(FVector::ZeroVector, FRotator::ZeroRotator);
+	}
+	if (!bHasSkyLight)
+	{
+		const FTransform SkyXf(FRotator::ZeroRotator, FVector(0.f, 0.f, 1000.f));
+		if (ASkyLight* SkyLight = World->SpawnActorDeferred<ASkyLight>(ASkyLight::StaticClass(), SkyXf))
 		{
-			FillComp->SetIntensity(1.2f);
-			FillComp->SetCastShadows(false);
-			FillComp->SetLightColor(FLinearColor(0.75f, 0.82f, 1.f));
+			if (USkyLightComponent* SkyComp = Cast<USkyLightComponent>(SkyLight->GetLightComponent()))
+			{
+				SkyComp->SetMobility(EComponentMobility::Movable);
+				SkyComp->bRealTimeCapture = true;
+				SkyComp->SetIntensity(1.f);
+				SkyComp->bLowerHemisphereIsBlack = false;
+			}
+			UGameplayStatics::FinishSpawningActor(SkyLight, SkyXf);
 		}
 	}
-	World->SpawnActor<ASkyAtmosphere>(FVector::ZeroVector, FRotator::ZeroRotator);
-	if (ASkyLight* SkyLight = World->SpawnActor<ASkyLight>(FVector(0.f, 0.f, 1000.f), FRotator::ZeroRotator))
+	if (!bHasFog)
 	{
-		if (USkyLightComponent* SkyComp = SkyLight->GetLightComponent())
+		if (AExponentialHeightFog* Fog = World->SpawnActor<AExponentialHeightFog>(FVector::ZeroVector, FRotator::ZeroRotator))
 		{
-			SkyComp->SetMobility(EComponentMobility::Movable);
-			SkyComp->bRealTimeCapture = true;
-			SkyComp->SetIntensity(2.5f);
+			Fog->GetComponent()->SetFogDensity(0.008f);
+			Fog->GetComponent()->SetFogHeightFalloff(0.2f);
 		}
 	}
-	if (AExponentialHeightFog* Fog = World->SpawnActor<AExponentialHeightFog>(FVector(0.f, 0.f, 0.f), FRotator::ZeroRotator))
-	{
-		Fog->GetComponent()->SetFogDensity(0.006f);
-		Fog->GetComponent()->SetFogHeightFalloff(0.25f);
-	}
+	UE_LOG(LogTemp, Display, TEXT("[DW] BuildCity: lighting sun=%d sky=%d atmosphere=%d fog=%d"),
+		bHasSun ? 1 : 0, bHasSkyLight ? 1 : 0, bHasSkyAtmo ? 1 : 0, bHasFog ? 1 : 0);
 
 	// Diagnostics so a headless/log-only smoke run can confirm the block spawned.
 	int32 MeshCount = 0;

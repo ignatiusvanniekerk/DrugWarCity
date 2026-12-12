@@ -10,12 +10,19 @@ Headless (close the editor first, or the map save fails with Error Code 32):
         -unattended -nosplash -nullrhi
 """
 
+import os
+
 import unreal
 
 MAP_PATH = "/Game/Maps/L_CityBlock_MVP"
 
+# Exposure: "basic" = Auto Exposure Basic with a fixed EV100 (DW_EV, default 1.0),
+# "none" = leave engine auto exposure alone (histogram, adapts to the scene).
+EXPOSURE = os.environ.get("DW_EXPOSURE", "basic").lower()
+EXPOSURE_EV = float(os.environ.get("DW_EV", "1.0"))
+
 # Actor labels written by this script (removed on re-run).
-OWN_LABELS = ("SUN_", "SKY_", "FOG_")
+OWN_LABELS = ("SUN_", "SKY_", "FOG_", "PP_", "EDITOR_")
 
 
 def log(msg):
@@ -60,10 +67,10 @@ def try_set(obj, name, value):
         return False
 
 
-def spawn(cls, label, location, rotation=(0.0, 0.0, 0.0)):
+def spawn(cls, label, location, roll=0.0, pitch=0.0, yaw=0.0):
     actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-    actor = actors.spawn_actor_from_class(
-        cls, unreal.Vector(*location), unreal.Rotator(*rotation))
+    rotation = unreal.Rotator(roll=roll, pitch=pitch, yaw=yaw)
+    actor = actors.spawn_actor_from_class(cls, unreal.Vector(*location), rotation)
     if actor:
         actor.set_actor_label(label)
     return actor
@@ -88,8 +95,8 @@ def setup():
             removed += 1
     log("removed %d previous light actors" % removed)
 
-    # --- sun: bright midday directional light -----------------------------
-    sun = spawn(unreal.DirectionalLight, "SUN_Sun", (0.0, 0.0, 3000.0), (-48.0, 25.0, 0.0))
+    # --- sun: bright midday directional light (pitch -48 = shining DOWN) ---
+    sun = spawn(unreal.DirectionalLight, "SUN_Sun", (0.0, 0.0, 3000.0), pitch=-48.0, yaw=25.0)
     sun_ok = False
     if sun:
         comp = first_component(sun, unreal.DirectionalLightComponent)
@@ -104,7 +111,7 @@ def setup():
     log("sun: %s" % ("ok" if sun_ok else "FAILED"))
 
     # --- soft fill from the opposite side (no shadows) ---------------------
-    fill = spawn(unreal.DirectionalLight, "SUN_Fill", (0.0, 0.0, 3000.0), (-55.0, -135.0, 0.0))
+    fill = spawn(unreal.DirectionalLight, "SUN_Fill", (0.0, 0.0, 3000.0), pitch=-40.0, yaw=-135.0)
     if fill:
         comp = first_component(fill, unreal.DirectionalLightComponent)
         if comp:
@@ -135,6 +142,58 @@ def setup():
             try_set(comp, "fog_density", 0.008)
             try_set(comp, "fog_height_falloff", 0.2)
 
+    # --- unbound post process: fixed exposure so nothing goes pitch black
+    pp = spawn(unreal.PostProcessVolume, "SUN_PostProcess", (0.0, 0.0, 0.0))
+    if pp and EXPOSURE != "none":
+        try_set(pp, "unbound", True)
+        settings = None
+        try:
+            settings = pp.get_editor_property("settings")
+        except Exception as exc:
+            log("post process settings read: %s" % exc)
+        if settings:
+            exposure = [
+                ("override_auto_exposure_method", True),
+                ("auto_exposure_method", unreal.AutoExposureMethod.AEM_BASIC),
+                # UE5 "Min/Max Brightness" are EV100 (ExtendDefaultLuminanceRange).
+                ("override_auto_exposure_min_brightness", True),
+                ("auto_exposure_min_brightness", EXPOSURE_EV),
+                ("override_auto_exposure_max_brightness", True),
+                ("auto_exposure_max_brightness", EXPOSURE_EV),
+                ("override_auto_exposure_bias", True),
+                ("auto_exposure_bias", 1.0),
+            ]
+            for name, value in exposure:
+                try_set(settings, name, value)
+            try:
+                pp.set_editor_property("settings", settings)
+            except Exception as exc:
+                log("post process settings write: %s" % exc)
+            log("post process: unbound, AEM_BASIC, EV100 %.1f..%.1f" % (EXPOSURE_EV, EXPOSURE_EV))
+    elif pp:
+        try_set(pp, "unbound", True)
+        log("post process: unbound, engine auto exposure (no overrides)")
+
+    # --- editor-only ground: the runtime city builds its islands at Play, so
+    #     without this the editor level shows landmarks floating over nothing.
+    #     Hidden in game, it never affects the islands/water.
+    ground = spawn(unreal.StaticMeshActor, "EDITOR_Ground", (0.0, 0.0, -2.0))
+    if ground:
+        try:
+            comp = ground.get_editor_property("static_mesh_component")
+            comp.set_mobility(unreal.ComponentMobility.STATIC)
+            comp.set_static_mesh(unreal.load_asset("/Engine/BasicShapes/Plane.Plane"))
+            landscape_mat = unreal.load_asset(
+                "/Game/AdvancedVillagePack/Materials/M_Inst_Landscape.M_Inst_Landscape")
+            if landscape_mat:
+                comp.set_material(0, landscape_mat)
+            comp.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+            ground.set_actor_scale3d(unreal.Vector(220.0, 220.0, 1.0))
+            ground.set_actor_hidden_in_game(True)
+            log("editor ground plane added (hidden in game)")
+        except Exception as exc:
+            log("editor ground: %s" % exc)
+
     # --- make sure the level is not relying on a stale light build --------
     world = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     try:
@@ -154,6 +213,26 @@ def setup():
     labels = [a.get_actor_label() for a in actors.get_all_level_actors()
               if a.get_actor_label().startswith(OWN_LABELS)]
     log("saved %s with lights: %s" % (MAP_PATH, ", ".join(sorted(labels))))
+
+    # --- verify what actually got saved -----------------------------------
+    for actor in actors.get_all_level_actors():
+        label = actor.get_actor_label()
+        if not label.startswith(("SUN_Sun", "SUN_Fill", "SKY_Light", "SUN_PostProcess")):
+            continue
+        rot = actor.get_actor_rotation()
+        info = "verify %-16s loc=%s rot(roll=%.1f pitch=%.1f yaw=%.1f)" % (
+            label, actor.get_actor_location(), rot.roll, rot.pitch, rot.yaw)
+        for cls in (unreal.DirectionalLightComponent, unreal.SkyLightComponent):
+            comp = first_component(actor, cls)
+            if comp:
+                for prop in ("mobility", "intensity", "atmosphere_sun_light",
+                             "real_time_capture", "lower_hemisphere_is_black"):
+                    try:
+                        info += " %s=%s" % (prop, comp.get_editor_property(prop))
+                    except Exception:
+                        pass
+                break
+        log(info)
 
 
 setup()

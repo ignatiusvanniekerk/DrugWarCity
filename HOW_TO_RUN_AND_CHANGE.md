@@ -139,7 +139,7 @@ All in `ADWGameMode::BuildCity()` — one function, very readable:
 | Town houses (MedievalPack bodies) | grid loop in `BuildCity()`, helpers `GetMedievalHouseMeshes()` / `SpawnMedievalHouse()` near the top of the file; land-only via `IsOnIsland()` |
 | Forest + small props (AdvancedVillagePack) | `GetForestTreeMeshes()` / `GetSmallPropMeshes()` / `SpawnForestTree()`; trees fill housing gaps + outer island belts, props clutter beside houses |
 | Falling in water | `Tick()` in `DWGameMode.cpp` (`LastSafeGroundLocation` in the header) |
-| Sun angle/intensity, fill light, fog density, skylight | lighting block near the end of `BuildCity()` |
+| Sun angle/intensity, fill light, fog density, skylight | lighting block near the end of `BuildCity()` (only creates what the map is missing) |
 
 The old square cube blocks are gone: the grid now spawns MedievalPack house bodies
 (scaled to fit the 11 m grid, each with an invisible footprint collider), falling
@@ -170,6 +170,50 @@ AddSpot(EDWSpot::Bank, 0, FVector(-500.f, 0.f, 0.f), TEXT("MERCHANTS GUILD"), FL
 | colour | pillar + label + glow colour |
 
 Copy a line, change the position and label. That's the whole "add a shop" workflow.
+
+### 3e. Lighting (bright daytime in the editor and in game)
+
+The map ships a complete outdoor daytime rig as **saved actors** in
+`L_CityBlock_MVP.umap`, so the level is lit as soon as you open it — you do not
+need to press Play. `BuildCity()` only creates light actors that are **missing**,
+so nothing gets double-lit at runtime.
+
+| Actor label | What it is |
+| --- | --- |
+| `SUN_Sun` | Directional Light, **Movable**, **10 lux**, pitch −48° / yaw 25°, Atmosphere Sun Light on |
+| `SUN_Fill` | second Directional Light, Movable, 1.5 lux, no shadows, cool blue (lifts shaded facades) |
+| `SKY_Light` | Sky Light, Movable, **Real Time Capture** on, intensity 1.0 |
+| `SKY_Atmosphere` | Sky Atmosphere (gives the physical sky + sun disc) |
+| `FOG_Haze` | Exponential Height Fog, low density |
+| `SUN_PostProcess` | Post Process Volume, **Infinite Extent (Unbound)** on |
+| `EDITOR_Ground` | big flat ground plane for the editor only, **Hidden in Game** |
+
+Exposure: `SUN_PostProcess` uses **Auto Exposure → Metering Mode: Auto Exposure
+Basic**, **Min Brightness = Max Brightness = 1.0** (EV100). Fixed exposure means
+the image cannot drift dark or blown-out as you walk around. Tune brightness in
+the editor by selecting `SUN_PostProcess` → *Exposure* → **Min/Max Brightness**
+(raise = brighter, lower = darker). To let the engine adapt automatically
+instead, untick *Metering Mode* override or set it to Histogram.
+
+Regenerate / re-apply the whole rig with the script (it also verifies the saved
+values and prints them to the log):
+
+```powershell
+# close the Unreal Editor first — it holds the map, so a headless save fails
+cd F:\DrugWars\DrugWarsCity
+powershell -ExecutionPolicy Bypass -File Scripts\setup_lighting.ps1
+```
+
+The script is `Scripts\setup_lighting.py`. It spawns/refreshes `SUN_*`, `SKY_*`,
+`FOG_*`, `SUN_PostProcess` and `EDITOR_Ground`, then saves the map. Environment
+optional overrides: `DW_EXPOSURE=none` (leave engine auto exposure alone) and
+`DW_EV=1.0` (the fixed EV100 when using Basic).
+
+Gotcha: in the Python API, `unreal.Rotator(a, b, c)` is **(roll, pitch, yaw)** —
+not (pitch, yaw, roll). A sun built positionally ends up pointing at the sky and
+lights nothing. The script passes angles by keyword (`pitch=-48, yaw=25`); do the
+same if you edit it. If the level ever goes dark again, check `SUN_Sun` has a
+**negative pitch** (shining down) and that its mobility is **Movable**.
 
 ---
 
